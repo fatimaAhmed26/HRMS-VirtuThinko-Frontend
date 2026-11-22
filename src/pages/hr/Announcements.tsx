@@ -8,6 +8,7 @@ import * as employeesApi from '../../api/employees';
 import * as organizationApi from '../../api/organization';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EmptyState, ErrorMessage } from '../../components/ui/Feedback';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Loading } from '../../components/ui/Spinner';
@@ -83,6 +84,7 @@ export default function Announcements() {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
   const [attachTo, setAttachTo] = useState<number | null>(null);
+  const [toDelete, setToDelete] = useState<AnnouncementAdmin | null>(null);
 
   const { data: items = [], isLoading, error } = useQuery({ queryKey: ['announcements', 'admin'], queryFn: announcementsApi.listAll });
   const { data: departments = [] } = useQuery({
@@ -107,7 +109,10 @@ export default function Announcements() {
       refresh();
     },
   });
-  const remove = useMutation({ mutationFn: (id: number) => announcementsApi.remove(id), onSuccess: refresh });
+  const remove = useMutation({
+    mutationFn: (id: number) => announcementsApi.remove(id),
+    onSuccess: () => { setToDelete(null); refresh(); },
+  });
   const attach = useMutation({
     mutationFn: ({ id, file }: { id: number; file: File }) => announcementsApi.attach(id, file),
     onSuccess: refresh,
@@ -157,7 +162,8 @@ export default function Announcements() {
   }
 
   function onDelete(a: AnnouncementAdmin) {
-    if (window.confirm(`Delete "${a.title}"? Employees will no longer see it.`)) remove.mutate(a.id);
+    remove.reset();
+    setToDelete(a);
   }
 
   function pickAttachment(id: number) {
@@ -184,7 +190,7 @@ export default function Announcements() {
       />
 
       <input ref={fileRef} type="file" accept=".pdf,.jpg,.jpeg,.png" className="hidden" onChange={onFilePicked} />
-      <ErrorMessage error={remove.error ?? attach.error} />
+      <ErrorMessage error={attach.error} />
 
       {showForm && (
         <Card title={editing ? `Edit "${editing.title}"` : 'New announcement'} className="mb-6">
@@ -312,7 +318,7 @@ export default function Announcements() {
                 <Button variant="ghost" className="px-3 py-1" loading={attach.isPending && attachTo === a.id} onClick={() => pickAttachment(a.id)}>
                   <Paperclip className="h-4 w-4" /> {a.hasAttachment ? 'Replace file' : 'Attach file'}
                 </Button>
-                <Button variant="ghost" className="px-3 py-1 text-red-600 hover:bg-red-50" loading={remove.isPending && remove.variables === a.id} onClick={() => onDelete(a)}>
+                <Button variant="ghost" className="px-3 py-1 text-red-600 hover:bg-red-50" onClick={() => onDelete(a)}>
                   <Trash2 className="h-4 w-4" /> Delete
                 </Button>
               </div>
@@ -320,6 +326,15 @@ export default function Announcements() {
           ))}
         </ul>
       </Card>
+      <ConfirmDialog
+        open={!!toDelete}
+        title="Delete announcement?"
+        message={`"${toDelete?.title ?? ''}" will be removed. Employees will no longer see it.`}
+        loading={remove.isPending}
+        error={remove.error}
+        onCancel={() => setToDelete(null)}
+        onConfirm={() => { if (toDelete) remove.mutate(toDelete.id); }}
+      />
     </>
   );
 }

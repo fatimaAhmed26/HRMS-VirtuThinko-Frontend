@@ -7,6 +7,7 @@ import * as leaveApi from '../../api/leave';
 import { useAuth } from '../../auth/useAuth';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EmptyState, ErrorMessage } from '../../components/ui/Feedback';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Loading } from '../../components/ui/Spinner';
@@ -57,7 +58,11 @@ function MyLeave() {
   const { data: requests = [], isLoading, error } = useQuery({ queryKey: ['leave', 'requests', 'me'], queryFn: leaveApi.myRequests });
   const [typeFilter, setTypeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  const cancel = useMutation({ mutationFn: leaveApi.cancel, onSuccess: () => qc.invalidateQueries({ queryKey: ['leave'] }) });
+  const [toCancel, setToCancel] = useState<LeaveRequest | null>(null);
+  const cancel = useMutation({
+    mutationFn: leaveApi.cancel,
+    onSuccess: () => { setToCancel(null); qc.invalidateQueries({ queryKey: ['leave'] }); },
+  });
 
   const annual = bal?.balances.find((b) => b.code === 'ANNUAL');
   const typeNames = [...new Set(requests.map((r) => r.leaveType.name))];
@@ -93,12 +98,22 @@ function MyLeave() {
 
       <Card title={`Leave history · ${shown.length} record${shown.length === 1 ? '' : 's'}`}>
         {isLoading && <Loading />}
-        <ErrorMessage error={error ?? cancel.error} />
+        <ErrorMessage error={error} />
         {!isLoading && shown.length === 0 && <EmptyState title="No leave yet" />}
         <ul className="divide-y divide-slate-100">
-          {shown.map((r) => <HistoryRow key={r.id} r={r} onCancel={['pending_manager', 'pending_hr'].includes(r.status) ? () => cancel.mutate(r.id) : undefined} />)}
+          {shown.map((r) => <HistoryRow key={r.id} r={r} onCancel={['pending_manager', 'pending_hr'].includes(r.status) ? () => { cancel.reset(); setToCancel(r); } : undefined} />)}
         </ul>
       </Card>
+      <ConfirmDialog
+        open={!!toCancel}
+        title="Cancel this leave request?"
+        message={`${toCancel?.leaveType.name ?? ''} from ${fmtDate(toCancel?.startDate)} to ${fmtDate(toCancel?.endDate)} will be cancelled.`}
+        confirmLabel="Cancel leave"
+        loading={cancel.isPending}
+        error={cancel.error}
+        onCancel={() => setToCancel(null)}
+        onConfirm={() => { if (toCancel) cancel.mutate(toCancel.id); }}
+      />
     </div>
   );
 }

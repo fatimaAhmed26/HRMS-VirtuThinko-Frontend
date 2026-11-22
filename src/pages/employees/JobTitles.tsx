@@ -7,6 +7,7 @@ import { useAuth } from '../../auth/useAuth';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { EmptyState, ErrorMessage } from '../../components/ui/Feedback';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Modal } from '../../components/ui/Modal';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Loading } from '../../components/ui/Spinner';
@@ -55,6 +56,7 @@ function TitleDialog({ departmentId, title, canBands, onClose }: {
   });
 
   return (
+    <>
     <Modal title={title ? 'Edit job title' : 'Add job title'} open onClose={onClose}>
       <form
         className="space-y-4"
@@ -86,11 +88,11 @@ function TitleDialog({ departmentId, title, canBands, onClose }: {
             </Field>
           </div>
         )}
-        <ErrorMessage error={save.error || remove.error} />
+        <ErrorMessage error={save.error} />
         <div className="flex items-center justify-between gap-2">
           {title ? (
-            <Button type="button" variant="danger" loading={remove.isPending} onClick={() => (confirmDelete ? remove.mutate() : setConfirmDelete(true))}>
-              {confirmDelete ? 'Confirm delete' : 'Delete'}
+            <Button type="button" variant="danger" onClick={() => { remove.reset(); setConfirmDelete(true); }}>
+              Delete
             </Button>
           ) : <span />}
           <div className="flex gap-2">
@@ -100,6 +102,16 @@ function TitleDialog({ departmentId, title, canBands, onClose }: {
         </div>
       </form>
     </Modal>
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Delete job title?"
+        message={`"${title?.name ?? ''}" will be removed from this department. This cannot be undone.`}
+        loading={remove.isPending}
+        error={remove.error}
+        onCancel={() => { setConfirmDelete(false); remove.reset(); }}
+        onConfirm={() => remove.mutate()}
+      />
+    </>
   );
 }
 

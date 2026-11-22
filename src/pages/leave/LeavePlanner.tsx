@@ -8,6 +8,7 @@ import { PolicyCheck, type Check } from '../../components/leave/PolicyCheck';
 import { useLeaveSetup } from '../../components/leave/useLeaveSetup';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EmptyState, ErrorMessage } from '../../components/ui/Feedback';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Loading } from '../../components/ui/Spinner';
@@ -26,6 +27,7 @@ export default function LeavePlanner() {
   const type = options.find((t) => t.id === typeId) ?? options[0];
   const balance = balances.find((b) => b.leaveTypeId === type?.id);
   const [range, setRange] = useState<Range>({ start: null, end: null });
+  const [toDelete, setToDelete] = useState<{ id: number; label: string } | null>(null);
   const tomorrow = addDays(todayKey(), 1);
 
   const { data: mine = [] } = useQuery({ queryKey: ['leave', 'reservations', 'me'], queryFn: leaveApi.myReservations });
@@ -34,7 +36,7 @@ export default function LeavePlanner() {
     mutationFn: () => leaveApi.reserve({ leaveTypeId: type!.id, startDate: range.start!, endDate: range.end! }),
     onSuccess: () => { setRange({ start: null, end: null }); refresh(); },
   });
-  const remove = useMutation({ mutationFn: leaveApi.cancelReservation, onSuccess: refresh });
+  const remove = useMutation({ mutationFn: leaveApi.cancelReservation, onSuccess: () => { setToDelete(null); refresh(); } });
 
   const datesOk = !!range.start && !!range.end && spanOk(range.start, range.end);
   const days = type && datesOk && range.start && range.end ? countDays(range.start, range.end, type.countWorkingDays, holidaySet) : 0;
@@ -88,7 +90,7 @@ export default function LeavePlanner() {
                   </div>
                   <div className="flex gap-2">
                     <Link to={`/leave/request?type=${r.leaveType.code}&start=${start}&end=${end}`}><Button variant="secondary" className="px-3 py-1">Submit request</Button></Link>
-                    <Button variant="ghost" className="px-2 py-1" onClick={() => remove.mutate(r.id)} aria-label="Remove reservation"><Trash2 className="h-4 w-4" /></Button>
+                    <Button variant="ghost" className="px-2 py-1" onClick={() => { remove.reset(); setToDelete({ id: r.id, label: `${r.leaveType.name} reservation, ${fmtDate(start)} to ${fmtDate(end)}` }); }} aria-label="Remove reservation"><Trash2 className="h-4 w-4" /></Button>
                   </div>
                 </li>
               );
@@ -96,6 +98,16 @@ export default function LeavePlanner() {
           </ul>
         )}
       </Card>
+      <ConfirmDialog
+        open={!!toDelete}
+        title="Remove reservation?"
+        message={`${toDelete?.label ?? ''} will be removed. This cannot be undone.`}
+        confirmLabel="Remove"
+        loading={remove.isPending}
+        error={remove.error}
+        onCancel={() => setToDelete(null)}
+        onConfirm={() => { if (toDelete) remove.mutate(toDelete.id); }}
+      />
     </>
   );
 }

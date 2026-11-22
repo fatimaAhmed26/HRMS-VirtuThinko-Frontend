@@ -7,6 +7,7 @@ import * as documentsApi from '../../api/documents';
 import * as requestsApi from '../../api/requests';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EmptyState, ErrorMessage } from '../../components/ui/Feedback';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Loading } from '../../components/ui/Spinner';
@@ -131,9 +132,10 @@ function RequestForm({ type }: { type: RequestType }) {
 
 function RequestRow({ r }: { r: EmployeeRequest }) {
   const qc = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
   const cancel = useMutation({
     mutationFn: () => requestsApi.cancel(r.id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['requests', 'me'] }),
+    onSuccess: () => { setConfirming(false); qc.invalidateQueries({ queryKey: ['requests', 'me'] }); },
   });
   const ready = r.status === 'completed' && r.resultDocument?.visibleToEmployee;
 
@@ -150,9 +152,19 @@ function RequestRow({ r }: { r: EmployeeRequest }) {
           <Button variant="secondary" className="px-3 py-1" onClick={() => documentsApi.download(r.resultDocument!)}><Download className="h-4 w-4" /> Download</Button>
         )}
         {r.status === 'pending' && (
-          <Button variant="ghost" className="px-3 py-1" loading={cancel.isPending} onClick={() => cancel.mutate()}>Cancel</Button>
+          <Button variant="ghost" className="px-3 py-1" onClick={() => { cancel.reset(); setConfirming(true); }}>Cancel</Button>
         )}
       </div>
+      <ConfirmDialog
+        open={confirming}
+        title="Cancel this request?"
+        message={`${r.type?.name ?? 'This request'} (${r.reference}) will be cancelled.`}
+        confirmLabel="Cancel request"
+        loading={cancel.isPending}
+        error={cancel.error}
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => cancel.mutate()}
+      />
     </li>
   );
 }

@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import * as payrollApi from '../../api/payroll';
 import type { RunAction } from '../../api/payroll';
 import { useAuth } from '../../auth/useAuth';
 import { Button } from '../../components/ui/Button';
 import { Card, StatCard } from '../../components/ui/Card';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { ErrorMessage } from '../../components/ui/Feedback';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { StatusBadge } from '../../components/ui/StatusBadge';
@@ -26,6 +28,14 @@ const PERM: Record<RunAction, Permission> = {
   submit: P.payrollEdit, approve: P.payrollApprove, return: P.payrollApprove, process: P.payrollProcess, pay: P.payrollProcess,
 };
 
+// money steps that ask for confirmation first
+const CONFIRMED_ACTIONS: RunAction[] = ['approve', 'process', 'pay'];
+const ACTION_TEXT: Partial<Record<RunAction, { title: string; label: string; message: (month: string) => string }>> = {
+  approve: { title: 'Approve payroll?', label: 'Approve', message: (m) => `The payroll for ${m} will be approved.` },
+  process: { title: 'Process payroll?', label: 'Process', message: (m) => `The payroll for ${m} will be processed.` },
+  pay: { title: 'Mark as paid?', label: 'Mark as paid', message: (m) => `The payroll for ${m} will be marked as paid.` },
+};
+
 const GROUP_LABEL: Record<string, string> = { salary: 'Salary & allowances', addition: 'Additions', total: 'Totals', deduction: 'Deductions' };
 const GROUP_CLS: Record<string, string> = { salary: 'bg-slate-600', addition: 'bg-green-700', total: 'bg-slate-900', deduction: 'bg-red-700' };
 
@@ -44,6 +54,8 @@ export default function PayrollRunDetail() {
   const { can } = useAuth();
   const id = Number(useParams().id);
   const navigate = useNavigate();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [pendingAction, setPendingAction] = useState<RunAction | null>(null);
   const qc = useQueryClient();
   const run = useQuery({ queryKey: ['payroll', 'run', id], queryFn: () => payrollApi.run(id), enabled: id > 0 });
   const refresh = () => qc.invalidateQueries({ queryKey: ['payroll'] });
@@ -64,11 +76,12 @@ export default function PayrollRunDetail() {
   const r = run.data;
   const t = r.totals?.[0];
   const cur = currencyOf(r.entity);
-  const error = act.error ?? recalc.error ?? remove.error ?? bank.error ?? pdf.error ?? excel.error;
+  const error = (pendingAction ? undefined : act.error) ?? recalc.error ?? bank.error ?? pdf.error ?? excel.error;
   const sheetData = sheet.data;
   const dp = sheetData?.currency === 'SAR' ? 2 : 3;
   const amt = (v: string) => (Number(v) === 0 ? '—' : Number(v).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp }));
   const busy = act.isPending || recalc.isPending || remove.isPending;
+  const info = pendingAction ? ACTION_TEXT[pendingAction] : undefined;
 
   return (
     <>
@@ -84,7 +97,7 @@ export default function PayrollRunDetail() {
             variant={a.secondary ? 'secondary' : 'primary'}
             loading={act.isPending && act.variables === a.action}
             disabled={busy}
-            onClick={() => act.mutate(a.action)}
+            onClick={() => { if (CONFIRMED_ACTIONS.includes(a.action)) { act.reset(); setPendingAction(a.action); } else act.mutate(a.action); }}
           >
             {a.label}
           </Button>
@@ -94,7 +107,7 @@ export default function PayrollRunDetail() {
         )}
         <Button variant="secondary" loading={excel.isPending} onClick={() => excel.mutate()}>Export Excel</Button>
         {r.status === 'draft' && can(P.payrollEdit) && (
-          <Button variant="secondary" className="text-red-700" disabled={busy} onClick={() => { if (window.confirm('Delete this draft payroll run?')) remove.mutate(); }}>
+          <Button variant="secondary" className="text-red-700" disabled={busy} onClick={() => { remove.reset(); setConfirmDelete(true); }}>
             Delete draft
           </Button>
         )}
@@ -192,6 +205,25 @@ export default function PayrollRunDetail() {
           </div>
         )}
       </Card>
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Delete this draft?"
+        message={`The draft payroll run for ${monthName(r.period)} will be deleted. This cannot be undone.`}
+        loading={remove.isPending}
+        error={remove.error}
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={() => remove.mutate()}
+      />
+      <ConfirmDialog
+        open={!!pendingAction}
+        title={info?.title ?? ''}
+        message={info ? info.message(monthName(r.period)) : ''}
+        confirmLabel={info?.label ?? 'Confirm'}
+        loading={act.isPending}
+        error={act.error}
+        onCancel={() => setPendingAction(null)}
+        onConfirm={() => { if (pendingAction) act.mutate(pendingAction, { onSuccess: () => setPendingAction(null) }); }}
+      />
     </>
   );
 }

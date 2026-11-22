@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import * as onboardingApi from '../../api/onboarding';
 import { ErrorMessage } from '../../components/ui/Feedback';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Loading } from '../../components/ui/Spinner';
 import { fmtDate } from '../../lib/format';
 import type { ImportResult } from './import/fromImport';
@@ -21,11 +22,12 @@ export default function SentForms() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [toCancel, setToCancel] = useState<onboardingApi.OnboardingLinkItem | null>(null);
   const items = useQuery({ queryKey: ['onboarding-links'], queryFn: onboardingApi.list });
 
   const cancel = useMutation({
     mutationFn: (id: number) => onboardingApi.cancel(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['onboarding-links'] }),
+    onSuccess: () => { setToCancel(null); qc.invalidateQueries({ queryKey: ['onboarding-links'] }); },
   });
 
   // The submitted answers and files become the Add employee form, which HR then completes and saves
@@ -58,7 +60,7 @@ export default function SentForms() {
         <p className="mt-1 text-sm text-slate-500">Links sent to new joiners. Open a submitted form to finish adding the employee.</p>
       </div>
       {items.isLoading && <Loading />}
-      <ErrorMessage error={items.error || cancel.error || open.error} />
+      <ErrorMessage error={items.error || open.error} />
       {items.data && (
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
           <table className="table">
@@ -80,7 +82,7 @@ export default function SentForms() {
                           </button>
                         )}
                         {item.token && (
-                          <button type="button" className="text-slate-500 hover:underline" onClick={() => cancel.mutate(item.id)}>Cancel</button>
+                          <button type="button" className="text-slate-500 hover:underline" onClick={() => { cancel.reset(); setToCancel(item); }}>Cancel</button>
                         )}
                         {item.status === 'submitted' && (
                           <button type="button" className="text-brand-600 hover:underline" disabled={open.isPending} onClick={() => open.mutate(item)}>
@@ -97,6 +99,16 @@ export default function SentForms() {
           {items.data.length === 0 && <p className="p-5 text-sm text-slate-500">No forms sent yet.</p>}
         </div>
       )}
+      <ConfirmDialog
+        open={!!toCancel}
+        title="Cancel this link?"
+        message="The link will stop working. You can send a new one later."
+        confirmLabel="Cancel link"
+        loading={cancel.isPending}
+        error={cancel.error}
+        onCancel={() => setToCancel(null)}
+        onConfirm={() => { if (toCancel) cancel.mutate(toCancel.id); }}
+      />
     </div>
   );
 }

@@ -6,6 +6,7 @@ import * as payrollApi from '../../api/payroll';
 import { useAuth } from '../../auth/useAuth';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { ErrorMessage } from '../../components/ui/Feedback';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { StatusBadge } from '../../components/ui/StatusBadge';
@@ -27,6 +28,7 @@ export default function ChangesThisMonth() {
   const qc = useQueryClient();
   const [filter, setFilter] = useState<Filter>('pending');
   const [form, setForm] = useState<Form>(blank);
+  const [toDelete, setToDelete] = useState<{ id: number; label: string } | null>(null);
   const items = useQuery({ queryKey: ['payroll', 'items', filter], queryFn: () => payrollApi.items(filter ? { status: filter } : {}) });
   const types = useQuery({ queryKey: ['payroll', 'item-types'], queryFn: payrollApi.itemTypes });
   const employees = useQuery({ queryKey: ['employees', 'active-list'], queryFn: () => employeesApi.list({ status: 'active', pageSize: 100 }) });
@@ -48,7 +50,10 @@ export default function ChangesThisMonth() {
     mutationFn: ({ id, approve }: { id: number; approve: boolean }) => (approve ? payrollApi.approveItem(id) : payrollApi.rejectItem(id)),
     onSuccess: refresh,
   });
-  const remove = useMutation({ mutationFn: (id: number) => payrollApi.deleteItem(id), onSuccess: refresh });
+  const remove = useMutation({
+    mutationFn: (id: number) => payrollApi.deleteItem(id),
+    onSuccess: () => { setToDelete(null); refresh(); },
+  });
 
   const set = (k: keyof Form, v: string | boolean) => setForm((f) => ({ ...f, [k]: v }) as Form);
   function submit(e: FormEvent) {
@@ -120,7 +125,7 @@ export default function ChangesThisMonth() {
           </button>
         ))}
       </div>
-      <div className="mb-3"><ErrorMessage error={decide.error ?? remove.error} /></div>
+      <div className="mb-3"><ErrorMessage error={decide.error} /></div>
 
       {items.isLoading ? <Loading /> : items.error ? <ErrorMessage error={items.error} /> : (
         <Card>
@@ -148,7 +153,7 @@ export default function ChangesThisMonth() {
                         </span>
                       )}
                       {i.status === 'pending' && can(P.payrollEdit) && (
-                        <Button variant="secondary" className="ml-1.5 px-2.5 py-1 text-xs" onClick={() => remove.mutate(i.id)}>Delete</Button>
+                        <Button variant="secondary" className="ml-1.5 px-2.5 py-1 text-xs" onClick={() => { remove.reset(); setToDelete({ id: i.id, label: `${i.type?.name ?? 'This item'} for ${i.employee ? fullName(i.employee) : 'this employee'}` }); }}>Delete</Button>
                       )}
                     </td>
                   </tr>
@@ -159,6 +164,15 @@ export default function ChangesThisMonth() {
           </div>
         </Card>
       )}
+      <ConfirmDialog
+        open={!!toDelete}
+        title="Delete this item?"
+        message={`${toDelete?.label ?? ''} will be deleted. This cannot be undone.`}
+        loading={remove.isPending}
+        error={remove.error}
+        onCancel={() => setToDelete(null)}
+        onConfirm={() => { if (toDelete) remove.mutate(toDelete.id); }}
+      />
     </>
   );
 }

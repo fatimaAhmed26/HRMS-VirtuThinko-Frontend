@@ -8,6 +8,7 @@ import { CountryTabs } from '../../components/leave/CountryTabs';
 import { useLeaveSetup } from '../../components/leave/useLeaveSetup';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EmptyState, ErrorMessage } from '../../components/ui/Feedback';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Loading } from '../../components/ui/Spinner';
@@ -26,11 +27,12 @@ export default function PublicHolidays() {
   const [picked, setPicked] = useState<Entity | null>(null);
   const country = picked ?? myCountry ?? 'BH';
   const [year, setYear] = useState(THIS_YEAR);
+  const [toDelete, setToDelete] = useState<{ ids: number[]; name: string } | null>(null);
   const { data = [], isLoading, error } = useQuery({ queryKey: ['leave', 'holidays', country, year], queryFn: () => leaveApi.holidays({ country, year }) });
   const qc = useQueryClient();
   const remove = useMutation({
     mutationFn: async (ids: number[]) => { for (const id of ids) await leaveApi.deleteHoliday(id); },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['leave', 'holidays'] }),
+    onSuccess: () => { setToDelete(null); qc.invalidateQueries({ queryKey: ['leave', 'holidays'] }); },
   });
   const ranges = groupHolidays(data);
 
@@ -46,7 +48,7 @@ export default function PublicHolidays() {
         </div>
         <Card>
           {isLoading && <Loading />}
-          <ErrorMessage error={error ?? remove.error} />
+          <ErrorMessage error={error} />
           {!isLoading && ranges.length === 0 && <EmptyState title={`No holidays added for ${year} yet`} />}
           <ul className="space-y-2">
             {ranges.map((h, i) => (
@@ -59,7 +61,7 @@ export default function PublicHolidays() {
                   </span>
                 </span>
                 {can(P.leaveManage) && (
-                  <Button variant="ghost" className="px-2 py-1" onClick={() => remove.mutate(h.ids)} aria-label={`Delete ${h.name}`}><Trash2 className="h-4 w-4" /></Button>
+                  <Button variant="ghost" className="px-2 py-1" onClick={() => { remove.reset(); setToDelete({ ids: h.ids, name: h.name }); }} aria-label={`Delete ${h.name}`}><Trash2 className="h-4 w-4" /></Button>
                 )}
               </li>
             ))}
@@ -67,6 +69,15 @@ export default function PublicHolidays() {
         </Card>
         {can(P.leaveManage) && <AddHoliday country={country} />}
       </div>
+      <ConfirmDialog
+        open={!!toDelete}
+        title="Delete holiday?"
+        message={`${toDelete?.name ?? ''} will be removed from the holiday list.`}
+        loading={remove.isPending}
+        error={remove.error}
+        onCancel={() => setToDelete(null)}
+        onConfirm={() => { if (toDelete) remove.mutate(toDelete.ids); }}
+      />
     </>
   );
 }
