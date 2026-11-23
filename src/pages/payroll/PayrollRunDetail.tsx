@@ -1,28 +1,41 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import clsx from 'clsx';
+import dayjs from 'dayjs';
+import { Check } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import * as payrollApi from '../../api/payroll';
 import type { RunAction } from '../../api/payroll';
 import { useAuth } from '../../auth/useAuth';
 import { Button } from '../../components/ui/Button';
-import { Card, StatCard } from '../../components/ui/Card';
+import { Card } from '../../components/ui/Card';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { ErrorMessage } from '../../components/ui/Feedback';
 import { PageHeader } from '../../components/ui/PageHeader';
-import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Loading } from '../../components/ui/Spinner';
 import { currencyOf, fmtDateTime, fmtMoney, monthName } from '../../lib/format';
 import { P, type Permission } from '../../lib/permissions';
-import type { PayrollStatus } from '../../types';
+import type { Entity, PayrollStatus } from '../../types';
 
-// the buttons offered at each stage; the server enforces the same rules
-const NEXT: Record<PayrollStatus, { action: RunAction; label: string; secondary?: boolean }[]> = {
-  draft: [{ action: 'submit', label: 'Submit for review' }],
-  under_review: [{ action: 'approve', label: 'Approve' }, { action: 'return', label: 'Return to draft', secondary: true }],
-  approved: [{ action: 'process', label: 'Process payroll' }, { action: 'return', label: 'Return to draft', secondary: true }],
-  processed: [{ action: 'pay', label: 'Mark as paid' }],
-  paid: [],
+// The five stages shown on the design, each one tied to a server status
+const STAGES: { status: PayrollStatus; label: string; hint: string }[] = [
+  { status: 'draft', label: 'Prepare', hint: 'Changes pulled in' },
+  { status: 'under_review', label: 'HR review', hint: 'Check flags & totals' },
+  { status: 'approved', label: 'Finance approval', hint: 'Approve the totals' },
+  { status: 'processed', label: 'Bank file (WPS)', hint: 'Sent to bank' },
+  { status: 'paid', label: 'Paid & payslips sent', hint: 'Payslips available' },
+];
+
+// The main button for each stage. The server enforces who may press it.
+const FORWARD: Partial<Record<PayrollStatus, { action: RunAction; label: string }>> = {
+  draft: { action: 'submit', label: 'Mark reviewed' },
+  under_review: { action: 'approve', label: 'Approve' },
+  approved: { action: 'process', label: 'Process payroll' },
+  processed: { action: 'pay', label: 'Mark as paid' },
 };
+
+// "Back a step" returns the run to draft, so it is offered only while it is in review or approval
+const BACK_ALLOWED: PayrollStatus[] = ['under_review', 'approved'];
 
 const PERM: Record<RunAction, Permission> = {
   submit: P.payrollEdit, approve: P.payrollApprove, return: P.payrollApprove, process: P.payrollProcess, pay: P.payrollProcess,
@@ -36,8 +49,17 @@ const ACTION_TEXT: Partial<Record<RunAction, { title: string; label: string; mes
   pay: { title: 'Mark as paid?', label: 'Mark as paid', message: (m) => `The payroll for ${m} will be marked as paid.` },
 };
 
-const GROUP_LABEL: Record<string, string> = { salary: 'Salary & allowances', addition: 'Additions', total: 'Totals', deduction: 'Deductions' };
-const GROUP_CLS: Record<string, string> = { salary: 'bg-slate-600', addition: 'bg-green-700', total: 'bg-slate-900', deduction: 'bg-red-700' };
+const ENTITY: Record<Entity, { chip: string; name: string; short: string }> = {
+  BH: { chip: 'Bahrain · W.L.L.', name: 'VirtuThinko W.L.L. (Bahrain)', short: 'Bahrain' },
+  SA: { chip: 'KSA · Company', name: 'VirtuThinko Company (KSA)', short: 'KSA' },
+};
+
+// KSA uses "Housing" where Bahrain says "Accommodation allowance"
+const SA_LABEL: Record<string, string> = { accommodation: 'Housing' };
+
+const GROUP_LABEL: Record<string, string> = { salary: 'Salary & allowances', addition: 'Addition', deduction: 'Deductions', total: '' };
+const GROUP_CLS: Record<string, string> = { salary: 'bg-brand-700', addition: 'bg-green-700', deduction: 'bg-amber-700', total: '' };
+const GROUP_TINT: Record<string, string> = { salary: 'bg-brand-50', addition: 'bg-green-50', deduction: 'bg-amber-50', total: 'bg-slate-100' };
 
 // consecutive columns of the same group share one header cell
 function groupRuns(columns: payrollApi.SheetColumn[]) {
@@ -50,6 +72,16 @@ function groupRuns(columns: payrollApi.SheetColumn[]) {
   return out;
 }
 
+function Metric({ label, value, hint }: { label: string; value: string; hint: string }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4">
+      <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
+      <p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{value}</p>
+      <p className="mt-1 text-xs text-slate-500">{hint}</p>
+    </div>
+  );
+}
+
 export default function PayrollRunDetail() {
   const { can } = useAuth();
   const id = Number(useParams().id);
@@ -58,6 +90,7 @@ export default function PayrollRunDetail() {
   const [pendingAction, setPendingAction] = useState<RunAction | null>(null);
   const qc = useQueryClient();
   const run = useQuery({ queryKey: ['payroll', 'run', id], queryFn: () => payrollApi.run(id), enabled: id > 0 });
+  const allRuns = useQuery({ queryKey: ['payroll', 'runs'], queryFn: () => payrollApi.runs() });
   const refresh = () => qc.invalidateQueries({ queryKey: ['payroll'] });
   const act = useMutation({ mutationFn: (a: RunAction) => payrollApi.transition(id, a), onSuccess: refresh });
   const recalc = useMutation({ mutationFn: () => payrollApi.recalculate(id), onSuccess: refresh });
@@ -74,38 +107,74 @@ export default function PayrollRunDetail() {
   if (run.error || !run.data) return <ErrorMessage error={run.error ?? 'Payroll run not found'} />;
 
   const r = run.data;
-  const t = r.totals?.[0];
   const cur = currencyOf(r.entity);
-  const error = (pendingAction ? undefined : act.error) ?? recalc.error ?? bank.error ?? pdf.error ?? excel.error;
+  const dp = cur === 'SAR' ? 2 : 3;
+  const t = r.totals?.[0];
   const sheetData = sheet.data;
-  const dp = sheetData?.currency === 'SAR' ? 2 : 3;
-  const amt = (v: string) => (Number(v) === 0 ? '—' : Number(v).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp }));
+  const error = (pendingAction ? undefined : act.error) ?? recalc.error ?? bank.error ?? pdf.error ?? excel.error;
   const busy = act.isPending || recalc.isPending || remove.isPending;
   const info = pendingAction ? ACTION_TEXT[pendingAction] : undefined;
+  const amt = (v: string) => (Number(v) === 0 ? '—' : Number(v).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp }));
+  const money = (v: number) => fmtMoney(v.toFixed(dp), cur);
+
+  const from = dayjs(`${r.period}-01`);
+  const to = from.endOf('month');
+  const stageIndex = STAGES.findIndex((s) => s.status === r.status);
+  const forward = FORWARD[r.status];
+  const backAvailable = BACK_ALLOWED.includes(r.status);
+  const checks = (r.warnings ?? []).filter((w) => !w.skipped);
+  const skipped = (r.warnings ?? []).filter((w) => w.skipped);
+
+  // the same month's run in the other entity, for the switcher
+  const sameMonth = (allRuns.data ?? []).filter((x) => x.period === r.period);
+
+  // columns with no amounts this month are left off the table; gross and net always show
+  const visibleCols = sheetData ? sheetData.columns.filter((c) => c.group === 'total' || Number(sheetData.totals[c.key]) !== 0) : [];
+  const detailSpan = r.entity === 'BH' ? 5 : 4;
+  const colLabel = (key: string, label: string) => (r.entity === 'SA' && SA_LABEL[key]) || label;
+  const sumGroup = (group: string) =>
+    sheetData ? sheetData.columns.filter((c) => c.group === group).reduce((s, c) => s + Number(sheetData.totals[c.key] ?? 0), 0) : null;
+  const additions = sumGroup('addition');
+  const deductions = sumGroup('deduction');
 
   return (
     <>
-      <PageHeader title={`Payroll · ${monthName(r.period)}`} subtitle={r.entity === 'SA' ? 'Saudi Arabia' : 'Bahrain'} />
+      <p className="text-xs text-slate-500">Payroll / Payroll run</p>
+      <PageHeader
+        title={`Payroll run · ${ENTITY[r.entity].short}`}
+        subtitle="Review, approve and pay this month's salaries."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {(['BH', 'SA'] as Entity[]).map((e) => {
+              const match = e === r.entity ? r : sameMonth.find((x) => x.entity === e);
+              const active = e === r.entity;
+              return (
+                <button
+                  key={e}
+                  type="button"
+                  disabled={!match}
+                  title={match ? undefined : 'No run for this month yet'}
+                  onClick={() => { if (match && !active) navigate(`/payroll/runs/${match.id}`); }}
+                  className={clsx(
+                    'rounded-full border px-3 py-1 text-xs font-medium disabled:opacity-40',
+                    active ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  )}
+                >
+                  {ENTITY[e].chip}
+                </button>
+              );
+            })}
+          </div>
+        }
+      />
+
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <StatusBadge status={r.status} />
-        {can(P.payrollEdit) && r.status === 'draft' && (
+        {r.status === 'draft' && can(P.payrollEdit) && (
           <Button variant="secondary" loading={recalc.isPending} disabled={busy} onClick={() => recalc.mutate()}>Recalculate</Button>
         )}
-        {NEXT[r.status].filter((a) => can(PERM[a.action])).map((a) => (
-          <Button
-            key={a.action}
-            variant={a.secondary ? 'secondary' : 'primary'}
-            loading={act.isPending && act.variables === a.action}
-            disabled={busy}
-            onClick={() => { if (CONFIRMED_ACTIONS.includes(a.action)) { act.reset(); setPendingAction(a.action); } else act.mutate(a.action); }}
-          >
-            {a.label}
-          </Button>
-        ))}
         {(r.status === 'processed' || r.status === 'paid') && can(P.payrollProcess) && (
           <Button variant="secondary" loading={bank.isPending} onClick={() => bank.mutate()}>Bank file</Button>
         )}
-        <Button variant="secondary" loading={excel.isPending} onClick={() => excel.mutate()}>Export Excel</Button>
         {r.status === 'draft' && can(P.payrollEdit) && (
           <Button variant="secondary" className="text-red-700" disabled={busy} onClick={() => { remove.reset(); setConfirmDelete(true); }}>
             Delete draft
@@ -114,28 +183,151 @@ export default function PayrollRunDetail() {
       </div>
       <div className="mb-4"><ErrorMessage error={error} /></div>
 
-      <div className="grid gap-4 sm:grid-cols-4">
-        <StatCard label="Employees" value={t?.employees ?? 0} />
-        <StatCard label="Gross" value={fmtMoney(t?.gross, cur)} />
-        <StatCard label="Deductions" value={fmtMoney(t?.deductions, cur)} />
-        <StatCard label="Net pay" value={fmtMoney(t?.net, cur)} />
-      </div>
-      <p className="mt-3 text-xs text-slate-500">
-        Approved {fmtDateTime(r.approvedAt)} · Processed {fmtDateTime(r.processedAt)} · Paid {fmtDateTime(r.paidAt)}
-      </p>
+      {checks.length > 0 && (
+        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <p className="font-medium">Check before approving</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {checks.map((w, i) => (
+              <li key={i}>{w.employee ? <span className="font-medium">{w.employee}: </span> : null}{w.message}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
-      {r.warnings && r.warnings.length > 0 && (
-        <Card title="Needs review" className="mt-6">
+      <Card
+        title={`${monthName(r.period)} payroll · ${ENTITY[r.entity].name}`}
+        className="mb-6"
+        action={
+          <div className="flex flex-wrap gap-2">
+            {backAvailable && can(P.payrollApprove) && (
+              <Button variant="secondary" loading={act.isPending && act.variables === 'return'} disabled={busy} onClick={() => act.mutate('return')}>
+                Back a step
+              </Button>
+            )}
+            {forward && can(PERM[forward.action]) && (
+              <Button
+                loading={act.isPending && act.variables === forward.action}
+                disabled={busy}
+                onClick={() => {
+                  if (CONFIRMED_ACTIONS.includes(forward.action)) { act.reset(); setPendingAction(forward.action); } else act.mutate(forward.action);
+                }}
+              >
+                {forward.label}
+              </Button>
+            )}
+          </div>
+        }
+      >
+        <p className="mb-4 text-sm text-slate-500">Period {from.format('DD/MM/YYYY')} – {to.format('DD/MM/YYYY')} · {cur}</p>
+        <ol className="grid gap-3 md:grid-cols-5">
+          {STAGES.map((s, i) => {
+            const done = i < stageIndex || r.status === 'paid';
+            const current = i === stageIndex && r.status !== 'paid';
+            return (
+              <li key={s.status} className={clsx('rounded-lg border px-3 py-3', current ? 'border-brand-600 bg-brand-50' : 'border-slate-200 bg-white')}>
+                <div className="flex items-center gap-2">
+                  <span className={clsx(
+                    'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold',
+                    done ? 'bg-green-600 text-white' : current ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500'
+                  )}>
+                    {done ? <Check className="h-3.5 w-3.5" /> : i + 1}
+                  </span>
+                  <span className="text-sm font-medium text-slate-900">{s.label}</span>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">{s.hint}</p>
+              </li>
+            );
+          })}
+        </ol>
+        <p className="mt-4 text-xs text-slate-500">
+          Approved {fmtDateTime(r.approvedAt)} · Processed {fmtDateTime(r.processedAt)} · Paid {fmtDateTime(r.paidAt)}
+        </p>
+      </Card>
+
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <Metric label="Employees paid" value={String(sheetData?.rows.length ?? t?.employees ?? 0)} hint="active contracts" />
+        <Metric label="Gross salary" value={sheetData ? money(Number(sheetData.totals.gross)) : '—'} hint="before deductions" />
+        <Metric label="Total additions" value={additions === null ? '—' : money(additions)} hint="reimbursement, incentive, overtime" />
+        <Metric label="Total deductions" value={deductions === null ? '—' : money(deductions)} hint="SIO, loans, leave" />
+        <Metric label="Net pay" value={sheetData ? money(Number(sheetData.totals.net)) : '—'} hint="to bank" />
+      </div>
+
+      <Card
+        title={`${ENTITY[r.entity].name} | Payroll – ${monthName(r.period)}`}
+        action={
+          <div className="flex items-center gap-3 text-xs text-slate-500">
+            <span>All amounts in {cur}</span>
+            <Button variant="secondary" loading={excel.isPending} onClick={() => excel.mutate()}>Export Excel</Button>
+          </div>
+        }
+      >
+        {sheet.isLoading && <Loading />}
+        {sheet.error && <ErrorMessage error={sheet.error} />}
+        {sheetData && sheetData.rows.length === 0 && <p className="py-6 text-center text-sm text-slate-500">No employees in this run.</p>}
+        {sheetData && sheetData.rows.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-xs">
+              <thead>
+                <tr>
+                  <th colSpan={detailSpan} className="bg-slate-800 px-2 py-1.5 text-left text-white">Employee details</th>
+                  {groupRuns(visibleCols).map((g, i) => (
+                    <th key={i} colSpan={g.span} className={clsx('px-2 py-1.5 text-center text-white', GROUP_CLS[g.group])}>{GROUP_LABEL[g.group]}</th>
+                  ))}
+                </tr>
+                <tr className="text-left text-slate-500">
+                  <th className="px-2 py-2">No.</th>
+                  <th className="px-2 py-2">Employee name</th>
+                  <th className="px-2 py-2 text-right">Working days</th>
+                  {r.entity === 'BH' && <th className="px-2 py-2">Client</th>}
+                  <th className="px-2 py-2">Job title</th>
+                  {visibleCols.map((c) => (
+                    <th key={c.key} className={clsx('px-2 py-2 text-right font-medium text-slate-700', GROUP_TINT[c.group])}>{colLabel(c.key, c.label)}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {sheetData.rows.map((row) => (
+                  <tr key={row.employeeCode} className="border-t border-slate-100">
+                    <td className="px-2 py-2">{row.no}</td>
+                    <td className="px-2 py-2 font-medium text-slate-900">{row.employeeName}</td>
+                    <td className="px-2 py-2 text-right">{row.workingDays}</td>
+                    {r.entity === 'BH' && <td className="px-2 py-2">{row.client}</td>}
+                    <td className="px-2 py-2">{row.jobTitle}</td>
+                    {visibleCols.map((c) => (
+                      <td key={c.key} className="px-2 py-2 text-right tabular-nums">{amt(row.amounts[c.key])}</td>
+                    ))}
+                  </tr>
+                ))}
+                <tr className="border-t-2 border-slate-300 font-semibold">
+                  <td colSpan={detailSpan} className="px-2 py-2">Total</td>
+                  {visibleCols.map((c) => (
+                    <td key={c.key} className="px-2 py-2 text-right tabular-nums">{amt(sheetData.totals[c.key])}</td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <Card title="Not in this run" className="mt-6">
+        {skipped.length === 0 ? (
+          <p className="flex items-center gap-3 text-sm text-slate-600">
+            <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">None</span>
+            All {ENTITY[r.entity].short} contracts are active
+          </p>
+        ) : (
           <ul className="divide-y divide-slate-100 text-sm">
-            {r.warnings.map((w, i) => (
-              <li key={i} className="py-2">
-                <span className="font-medium text-slate-900">{w.employee ?? 'Employee'}</span> · {w.message}
-                {w.skipped && <span className="ml-2 text-xs text-red-700">left out of this run</span>}
+            {skipped.map((w, i) => (
+              <li key={i} className="flex flex-wrap items-center gap-3 py-2.5">
+                <span className="font-medium text-slate-900">{w.employee ?? 'Employee'}</span>
+                <span className="rounded bg-red-50 px-2 py-0.5 text-xs text-red-700">Left out</span>
+                <span className="text-slate-600">{w.message}</span>
               </li>
             ))}
           </ul>
-        </Card>
-      )}
+        )}
+      </Card>
 
       <Card title="Payslips" className="mt-6">
         <div className="overflow-x-auto">
@@ -162,49 +354,6 @@ export default function PayrollRunDetail() {
         </div>
       </Card>
 
-      <Card title={`Payroll sheet · ${sheetData?.currency ?? ''}`} className="mt-6">
-        {sheet.isLoading && <Loading />}
-        {sheet.error && <ErrorMessage error={sheet.error} />}
-        {sheetData && sheetData.rows.length === 0 && <p className="py-6 text-center text-sm text-slate-500">No employees in this run.</p>}
-        {sheetData && sheetData.rows.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-xs">
-              <thead>
-                <tr>
-                  <th colSpan={5} className="bg-slate-800 px-2 py-1 text-left text-white">Employee details</th>
-                  {groupRuns(sheetData.columns).map((g, i) => (
-                    <th key={i} colSpan={g.span} className={`px-2 py-1 text-center text-white ${GROUP_CLS[g.group]}`}>{GROUP_LABEL[g.group]}</th>
-                  ))}
-                </tr>
-                <tr className="text-left text-slate-500">
-                  <th className="px-2 py-1">No.</th>
-                  <th className="px-2 py-1">Employee name</th>
-                  <th className="px-2 py-1 text-right">Working days</th>
-                  <th className="px-2 py-1">Client</th>
-                  <th className="px-2 py-1">Job title</th>
-                  {sheetData.columns.map((c) => <th key={c.key} className="px-2 py-1 text-right">{c.label}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {sheetData.rows.map((row) => (
-                  <tr key={row.employeeCode} className="border-t border-slate-100">
-                    <td className="px-2 py-1">{row.no}</td>
-                    <td className="px-2 py-1 font-medium text-slate-900">{row.employeeName}</td>
-                    <td className="px-2 py-1 text-right">{row.workingDays}</td>
-                    <td className="px-2 py-1">{row.client}</td>
-                    <td className="px-2 py-1">{row.jobTitle}</td>
-                    {sheetData.columns.map((c) => <td key={c.key} className="px-2 py-1 text-right tabular-nums">{amt(row.amounts[c.key])}</td>)}
-                  </tr>
-                ))}
-                <tr className="border-t-2 border-slate-300 font-semibold">
-                  <td colSpan={5} className="px-2 py-1">Total</td>
-                  {sheetData.columns.map((c) => <td key={c.key} className="px-2 py-1 text-right tabular-nums">{amt(sheetData.totals[c.key])}</td>)}
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
       <ConfirmDialog
         open={confirmDelete}
         title="Delete this draft?"
