@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import * as contractsApi from '../../api/contracts';
+import { downloadFile } from '../../lib/api';
 import { useAuth } from '../../auth/useAuth';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -64,6 +65,16 @@ export default function ContractDetail() {
     await navigator.clipboard.writeText(signingLink);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
+  };
+
+  const downloadSigned = async () => {
+    if (!sig) return;
+    setPdfError(null);
+    try {
+      await downloadFile(`/signatures/${sig.id}/signed-copy`, `${number}-signed.pdf`);
+    } catch (err) {
+      setPdfError(err);
+    }
   };
 
   return (
@@ -147,6 +158,9 @@ export default function ContractDetail() {
               </div>
               {signingLink && (
                 <Button variant="secondary" onClick={copyLink}>{copied ? 'Copied' : 'Copy signing link'}</Button>
+              )}
+              {sig?.status === 'signed' && (
+                <Button variant="secondary" onClick={downloadSigned}>Download signed copy</Button>
               )}
             </div>
           </Card>

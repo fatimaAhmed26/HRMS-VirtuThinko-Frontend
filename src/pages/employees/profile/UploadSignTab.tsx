@@ -6,6 +6,7 @@ import * as signaturesApi from '../../../api/signatures';
 import { useAuth } from '../../../auth/useAuth';
 import { Button } from '../../../components/ui/Button';
 import { ErrorMessage } from '../../../components/ui/Feedback';
+import { downloadFile } from '../../../lib/api';
 import { fmtDate } from '../../../lib/format';
 import { P } from '../../../lib/permissions';
 import type { Employee } from '../../../types';
@@ -21,6 +22,8 @@ const STATUS = {
 export function UploadSignTab({ emp }: { emp: Employee }) {
   const { can } = useAuth();
   const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [copyError, setCopyError] = useState<unknown>(null);
   const checklist = emp.documentChecklist ?? {};
   const signatures = useQuery({ queryKey: ['signatures', emp.id], queryFn: () => signaturesApi.list(emp.id) });
 
@@ -35,6 +38,18 @@ export function UploadSignTab({ emp }: { emp: Employee }) {
     mutationFn: () => documentsApi.remind(emp.id),
     onSuccess: () => setSent(true),
   });
+
+  async function downloadSigned(s: signaturesApi.SignatureRequest) {
+    setBusy(s.id);
+    setCopyError(null);
+    try {
+      await downloadFile(`/signatures/${s.id}/signed-copy`, `${s.title}-signed.pdf`);
+    } catch (err) {
+      setCopyError(err);
+    } finally {
+      setBusy(null);
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -69,12 +84,13 @@ export function UploadSignTab({ emp }: { emp: Employee }) {
 
       <Panel title="Documents to sign">
         <ErrorMessage error={signatures.error} />
+        <ErrorMessage error={copyError} />
         {!signatures.data?.length ? (
           <p className="text-sm text-slate-500">Nothing sent for signature yet. Send the acceptance letter or proposal form from the letter page.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="table">
-              <thead><tr><th>Document</th><th>Sent</th><th>Status</th><th>Signed by</th></tr></thead>
+              <thead><tr><th>Document</th><th>Sent</th><th>Status</th><th>Signed by</th><th /></tr></thead>
               <tbody>
                 {signatures.data.map((s) => {
                   const st = signaturesApi.signatureStatus(s);
@@ -84,6 +100,9 @@ export function UploadSignTab({ emp }: { emp: Employee }) {
                       <td>{fmtDate(s.createdAt)}</td>
                       <td><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}`}>{st.label}</span></td>
                       <td>{s.signedAt && s.signerName ? `${s.signerName} · ${fmtDate(s.signedAt)}` : '—'}</td>
+                      <td className="text-right">
+                        {s.status === 'signed' && <Button variant="secondary" loading={busy === s.id} onClick={() => downloadSigned(s)}>Download signed copy</Button>}
+                      </td>
                     </tr>
                   );
                 })}

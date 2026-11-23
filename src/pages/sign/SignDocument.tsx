@@ -29,6 +29,8 @@ export default function SignDocument() {
   const [hasInk, setHasInk] = useState(false);
   const [name, setName] = useState('');
   const [consent, setConsent] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [copyError, setCopyError] = useState<unknown>(null);
 
   // canvas pixels, so the drawing stays right when the canvas is scaled on screen
   function point(e: PointerEvent<HTMLCanvasElement>) {
@@ -73,6 +75,25 @@ export default function SignDocument() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['public-sign', token] }),
   });
 
+  // The same link gives the signed copy once the document is signed
+  async function downloadSigned() {
+    setCopying(true);
+    setCopyError(null);
+    try {
+      const blob = await signaturesApi.publicDocument(token);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${info.data?.title ?? 'document'}-signed.pdf`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setCopyError(err);
+    } finally {
+      setCopying(false);
+    }
+  }
+
   if (info.isLoading) return <Loading />;
   if (info.error || !info.data) return <Card><ErrorMessage error={info.error ?? 'This link is not valid'} /></Card>;
 
@@ -82,6 +103,10 @@ export default function SignDocument() {
       <Card>
         <p className="text-lg font-semibold text-slate-900">Thank you</p>
         <p className="mt-2 text-sm text-slate-600">{d.title} signed on {d.signedAt ? fmtDate(d.signedAt) : 'today'}. HR has been notified.</p>
+        <div className="mt-4">
+          <Button variant="secondary" loading={copying} onClick={downloadSigned}>Download signed copy</Button>
+        </div>
+        <div className="mt-3"><ErrorMessage error={copyError} /></div>
       </Card>
     );
   }
