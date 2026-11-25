@@ -1,4 +1,4 @@
-// The self-service hub (design p.66). Request tiles open "Requests & certificates" with that type selected.
+// The self-service hub (design p.66). Leave is requested in the leave module; certificates and forms are downloaded as PDFs.
 export interface Service {
   title: string;
   hint: string;
@@ -15,12 +15,9 @@ export const SERVICE_GROUPS: { label: string; items: Service[] }[] = [
     ],
   },
   {
-    label: 'Letters & certificates',
+    label: 'Certificates & forms',
     items: [
-      { title: 'Salary certificate', hint: 'For a bank, embassy or loan', to: '/my/requests?type=SALARY_CERT' },
-      { title: 'Employment certificate', hint: 'To whom it may concern', to: '/my/requests?type=EMPLOYMENT_CERT' },
-      { title: 'Experience certificate', hint: 'Role and service period', to: '/my/requests?type=EXPERIENCE_CERT' },
-      { title: 'No objection letter (NOC)', hint: 'Travel, visa or other', to: '/my/requests?type=NOC' },
+      { title: 'Certificates & forms', hint: 'Download a PDF, then send it to HR', to: '/my/forms' },
     ],
   },
   {
@@ -35,9 +32,6 @@ export const SERVICE_GROUPS: { label: string; items: Service[] }[] = [
     label: 'My details',
     items: [
       { title: 'Update my profile', hint: 'Mobile, address, emergency contact', to: '/my/profile' },
-      { title: 'Change personal details', hint: 'Name, marital status, ID - HR approves', to: '/my/requests?type=DETAILS_CHANGE' },
-      { title: 'Change bank account', hint: 'New IBAN - HR approves', to: '/my/requests?type=BANK_CHANGE' },
-      { title: 'Claim reimbursement', hint: 'Taxi, travel, purchases', to: '/my/requests?type=REIMBURSEMENT' },
     ],
   },
 ];
@@ -45,7 +39,7 @@ export const SERVICE_GROUPS: { label: string; items: Service[] }[] = [
 // Shortcuts on the home page
 export const HOME_SHORTCUTS: Service[] = [
   { title: 'Request leave', hint: 'Annual, sick, emergency...', to: '/leave/request' },
-  { title: 'Request a certificate', hint: 'Salary, employment, experience', to: '/my/requests?type=SALARY_CERT' },
+  { title: 'Certificates & forms', hint: 'Download a PDF, send it to HR', to: '/my/forms' },
   { title: 'Add a document', hint: 'Renewed CPR, passport...', to: '/my/documents?upload=1' },
   { title: 'Update my profile', hint: 'Contact, address, emergency', to: '/my/profile' },
 ];

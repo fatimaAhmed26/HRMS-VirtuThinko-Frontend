@@ -226,7 +226,6 @@ export default function AddEmployee() {
           <button type="button" className="font-medium underline" onClick={discardDraft}>Discard draft</button>
         </div>
       )}
-      {notice && <div className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm text-slate-700">{notice}</div>}
       {loading && <Loading />}
       <ErrorMessage error={loadError} />
 
@@ -254,15 +253,16 @@ export default function AddEmployee() {
         <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm">
           <input type="checkbox" className="mt-1" checked={createLogin} onChange={(e) => setCreateLogin(e.target.checked)} />
           <span>
-            <span className="block font-medium text-slate-900">Create a portal login and email the temporary password</span>
+            <span className="block font-medium text-slate-900">Create a portal login and email a link to set a password</span>
             <span className="block text-xs text-slate-500">
-              Sent to the work email above. The employee chooses their own password at first sign-in. If the email cannot be sent, the employee is not saved.
+              Sent to the work email above. The link works once and expires in 48 hours. HR never sees the password. If the email cannot be sent, the employee is not saved.
             </span>
           </span>
         </label>
       )}
       <ErrorMessage error={save.error} />
-      <div className="flex flex-wrap justify-end gap-3">
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {notice && <p className="mr-auto text-sm text-slate-700" role="status">{notice}</p>}
         <Button type="button" variant="secondary" onClick={() => navigate('/employees')}>Cancel</Button>
         <Button type="button" variant="secondary" onClick={onDraft}>Save as draft</Button>
         <Button type="submit" loading={save.isPending}>Add employee &amp; start onboarding</Button>

@@ -53,6 +53,9 @@ export const items = (params: { employeeId?: number; status?: 'pending' | 'appro
   api.get<PayItem[]>('/payroll/items', { params }).then((r) => r.data);
 export const createItem = (data: { employeeId: number; typeId: number; amount: number; recurring?: boolean; fromPeriod: string; toPeriod?: string; reason?: string }) =>
   api.post<PayItem>('/payroll/items', data).then((r) => r.data);
+// Only changes waiting for approval can be edited
+export const updateItem = (id: number, data: { typeId?: number; amount?: number; recurring?: boolean; fromPeriod?: string; toPeriod?: string | null; reason?: string | null }) =>
+  api.patch<PayItem>(`/payroll/items/${id}`, data).then((r) => r.data);
 export const approveItem = (id: number) => api.post<PayItem>(`/payroll/items/${id}/approve`).then((r) => r.data);
 export const rejectItem = (id: number) => api.post<PayItem>(`/payroll/items/${id}/reject`).then((r) => r.data);
 export const deleteItem = (id: number) => api.delete(`/payroll/items/${id}`);

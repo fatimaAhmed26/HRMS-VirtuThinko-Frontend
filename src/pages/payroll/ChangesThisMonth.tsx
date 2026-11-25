@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { useState, type FormEvent } from 'react';
+import type { PayItem, PayItemType } from '../../types';
+import { Modal } from '../../components/ui/Modal';
 import * as employeesApi from '../../api/employees';
 import * as payrollApi from '../../api/payroll';
 import { useAuth } from '../../auth/useAuth';
@@ -29,6 +31,7 @@ export default function ChangesThisMonth() {
   const [filter, setFilter] = useState<Filter>('pending');
   const [form, setForm] = useState<Form>(blank);
   const [toDelete, setToDelete] = useState<{ id: number; label: string } | null>(null);
+  const [editing, setEditing] = useState<PayItem | null>(null);
   const items = useQuery({ queryKey: ['payroll', 'items', filter], queryFn: () => payrollApi.items(filter ? { status: filter } : {}) });
   const types = useQuery({ queryKey: ['payroll', 'item-types'], queryFn: payrollApi.itemTypes });
   const employees = useQuery({ queryKey: ['employees', 'active-list'], queryFn: () => employeesApi.list({ status: 'active', pageSize: 100 }) });
@@ -153,6 +156,9 @@ export default function ChangesThisMonth() {
                         </span>
                       )}
                       {i.status === 'pending' && can(P.payrollEdit) && (
+                        <Button variant="secondary" className="ml-1.5 px-2.5 py-1 text-xs" onClick={() => setEditing(i)}>Edit</Button>
+                      )}
+                      {i.status === 'pending' && can(P.payrollEdit) && (
                         <Button variant="secondary" className="ml-1.5 px-2.5 py-1 text-xs" onClick={() => { remove.reset(); setToDelete({ id: i.id, label: `${i.type?.name ?? 'This item'} for ${i.employee ? fullName(i.employee) : 'this employee'}` }); }}>Delete</Button>
                       )}
                     </td>
@@ -164,6 +170,12 @@ export default function ChangesThisMonth() {
           </div>
         </Card>
       )}
+      <EditItemDialog
+        item={editing}
+        types={types.data ?? []}
+        onClose={() => setEditing(null)}
+        onSaved={() => { setEditing(null); refresh(); }}
+      />
       <ConfirmDialog
         open={!!toDelete}
         title="Delete this item?"
@@ -176,3 +188,69 @@ export default function ChangesThisMonth() {
     </>
   );
 }
+
+function EditItemDialog({ item, types, onClose, onSaved }: { item: PayItem | null; types: PayItemType[]; onClose: () => void; onSaved: () => void }) {
+  return (
+    <Modal title="Edit change" open={!!item} onClose={onClose} size="sm">
+      {item && <EditItemForm key={item.id} item={item} types={types} onCancel={onClose} onSaved={onSaved} />}
+    </Modal>
+  );
+}
+
+function EditItemForm({ item, types, onCancel, onSaved }: { item: PayItem; types: PayItemType[]; onCancel: () => void; onSaved: () => void }) {
+  const [typeId, setTypeId] = useState(String(item.type?.id ?? ''));
+  const [amount, setAmount] = useState(String(Number(item.amount)));
+  const [recurring, setRecurring] = useState(item.recurring);
+  const [fromPeriod, setFromPeriod] = useState(item.fromPeriod);
+  const [toPeriod, setToPeriod] = useState(item.toPeriod ?? '');
+  const [reason, setReason] = useState(item.reason ?? '');
+  const save = useMutation({
+    mutationFn: () => payrollApi.updateItem(item.id, {
+      typeId: Number(typeId),
+      amount: Number(amount),
+      recurring,
+      fromPeriod,
+      toPeriod: recurring ? (toPeriod || null) : null,
+      reason: reason.trim() || null,
+    }),
+    onSuccess: onSaved,
+  });
+
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); save.mutate(); }} className="space-y-4">
+      <label className="block text-sm">
+        <span className="mb-1 block font-medium text-slate-700">Type</span>
+        <select className="input" required value={typeId} onChange={(e) => setTypeId(e.target.value)}>
+          {types.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.kind})</option>)}
+        </select>
+      </label>
+      <label className="block text-sm">
+        <span className="mb-1 block font-medium text-slate-700">Amount</span>
+        <input type="number" min="0" step="0.001" className="input" required value={amount} onChange={(e) => setAmount(e.target.value)} />
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={recurring} onChange={(e) => setRecurring(e.target.checked)} /> Recurring
+      </label>
+      <label className="block text-sm">
+        <span className="mb-1 block font-medium text-slate-700">{recurring ? 'From month' : 'Month'}</span>
+        <input type="month" className="input" required value={fromPeriod} onChange={(e) => setFromPeriod(e.target.value)} />
+      </label>
+      {recurring && (
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium text-slate-700">Until (optional)</span>
+          <input type="month" className="input" value={toPeriod} onChange={(e) => setToPeriod(e.target.value)} />
+        </label>
+      )}
+      <label className="block text-sm">
+        <span className="mb-1 block font-medium text-slate-700">Reason</span>
+        <input className="input" maxLength={255} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </label>
+      <ErrorMessage error={save.error} />
+      <div className="flex justify-end gap-3">
+        <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
+        <Button type="submit" loading={save.isPending}>Save changes</Button>
+      </div>
+    </form>
+  );
+}
+

@@ -6,6 +6,7 @@ import { P } from './lib/permissions';
 import Login from './pages/Login';
 import NotFound from './pages/NotFound';
 import ChangePassword from './pages/ChangePassword';
+import SetPassword from './pages/SetPassword';
 import Notifications from './pages/Notifications';
 import HrDashboard from './pages/hr/Dashboard';
 import HrRequests from './pages/hr/HrRequests';
@@ -57,6 +58,7 @@ import MyProfile from './pages/self/MyProfile';
 import MyRequests from './pages/self/MyRequests';
 import MyDocuments from './pages/self/MyDocuments';
 import MyContract from './pages/self/MyContract';
+import MyForms from './pages/self/MyForms';
 import MyAnnouncements from './pages/self/MyAnnouncements';
 import SelfService from './pages/self/SelfService';
 import Directory from './pages/self/Directory';
@@ -67,6 +69,7 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/sign/:token" element={<SignDocument />} />
       <Route path="/form/:token" element={<EmployeeForm />} />
+      <Route path="/set-password/:token" element={<SetPassword />} />
 
       <Route element={<RequireAuth />}>
         <Route path="change-password" element={<ChangePassword />} />
@@ -81,6 +84,7 @@ export default function App() {
           <Route path="my/requests" element={<MyRequests />} />
           <Route path="my/documents" element={<MyDocuments />} />
           <Route path="my/contract" element={<MyContract />} />
+          <Route path="my/forms" element={<MyForms />} />
           <Route path="my/announcements" element={<MyAnnouncements />} />
           <Route path="my/directory" element={<Directory />} />
 
