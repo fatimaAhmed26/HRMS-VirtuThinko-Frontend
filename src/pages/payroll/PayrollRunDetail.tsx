@@ -5,7 +5,7 @@ import { Check } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import * as payrollApi from '../../api/payroll';
-import type { RunAction } from '../../api/payroll';
+import type { RunAction, SheetRow } from '../../api/payroll';
 import { useAuth } from '../../auth/useAuth';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -16,7 +16,7 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { Loading } from '../../components/ui/Spinner';
 import { currencyOf, fmtDateTime, fmtMoney, monthName } from '../../lib/format';
 import { P, type Permission } from '../../lib/permissions';
-import type { Entity, Payslip, PayrollStatus } from '../../types';
+import type { Entity, PayrollStatus } from '../../types';
 
 // The five stages shown on the design, each one tied to a server status
 const STAGES: { status: PayrollStatus; label: string; hint: string }[] = [
@@ -59,8 +59,8 @@ const ENTITY: Record<Entity, { chip: string; name: string; short: string }> = {
 const SA_LABEL: Record<string, string> = { accommodation: 'Housing' };
 
 const GROUP_LABEL: Record<string, string> = { salary: 'Salary & allowances', addition: 'Addition', deduction: 'Deductions', total: '' };
-const GROUP_CLS: Record<string, string> = { salary: 'bg-brand-700', addition: 'bg-green-700', deduction: 'bg-amber-700', total: '' };
-const GROUP_TINT: Record<string, string> = { salary: 'bg-brand-50', addition: 'bg-green-50', deduction: 'bg-amber-50', total: 'bg-slate-100' };
+const GROUP_CLS: Record<string, string> = { salary: 'bg-brand-700', addition: 'bg-green-700', deduction: 'bg-amber-700', total: '', payment: 'bg-slate-600' };
+const GROUP_TINT: Record<string, string> = { salary: 'bg-brand-50', addition: 'bg-green-50', deduction: 'bg-amber-50', total: 'bg-slate-100', payment: 'bg-slate-50' };
 
 // consecutive columns of the same group share one header cell
 function groupRuns(columns: payrollApi.SheetColumn[]) {
@@ -71,6 +71,11 @@ function groupRuns(columns: payrollApi.SheetColumn[]) {
     else out.push({ group: c.group, span: 1 });
   }
   return out;
+}
+
+// why an employee is left out of the run; the server gives a tag, older runs have none
+function tagOf(w: object): string {
+  return 'tag' in w && typeof (w as { tag: unknown }).tag === 'string' ? (w as { tag: string }).tag : 'Left out';
 }
 
 function Metric({ label, value, hint }: { label: string; value: string; hint: string }) {
@@ -85,7 +90,12 @@ function Metric({ label, value, hint }: { label: string; value: string; hint: st
 
 // A bonus or deduction for one employee in this draft run, for this month only. It is saved as a change
 // that another person approves under "Changes this month"; then the run is recalculated.
-function AdjustDialog({ slip, period, onClose }: { slip: Payslip; period: string; onClose: () => void }) {
+function AdjustDialog({ target, currency, period, onClose }: {
+  target: { employeeId: number; employeeName: string };
+  currency: string;
+  period: string;
+  onClose: () => void;
+}) {
   const qc = useQueryClient();
   const types = useQuery({ queryKey: ['payroll', 'item-types'], queryFn: payrollApi.itemTypes });
   const [typeId, setTypeId] = useState('');
@@ -96,7 +106,7 @@ function AdjustDialog({ slip, period, onClose }: { slip: Payslip; period: string
 
   const add = useMutation({
     mutationFn: () => payrollApi.createItem({
-      employeeId: slip.employeeId,
+      employeeId: target.employeeId,
       typeId: Number(typeId),
       amount: Number(amount),
       fromPeriod: period,
@@ -119,7 +129,7 @@ function AdjustDialog({ slip, period, onClose }: { slip: Payslip; period: string
 
   const month = monthName(period);
   return (
-    <Modal title={`Bonus or deduction · ${slip.employeeName}`} open onClose={onClose} size="sm">
+    <Modal title={`Bonus or deduction · ${target.employeeName}`} open onClose={onClose} size="sm">
       {saved ? (
         <div className="space-y-4 text-sm text-slate-700">
           <p>Saved for {month} as a change waiting for approval.</p>
@@ -141,7 +151,7 @@ function AdjustDialog({ slip, period, onClose }: { slip: Payslip; period: string
             </select>
           </label>
           <label className="block text-sm">
-            <span className="label">Amount ({slip.currency})</span>
+            <span className="label">Amount ({currency})</span>
             <input className="input" type="number" min="0" step="0.001" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
           </label>
           <label className="block text-sm">
@@ -160,13 +170,29 @@ function AdjustDialog({ slip, period, onClose }: { slip: Payslip; period: string
   );
 }
 
+// KSA invoice number: typed by HR while the run is open, saved when the field loses focus
+function InvoiceInput({ value, saving, onSave }: { value: string | null; saving: boolean; onSave: (v: string) => void }) {
+  const [text, setText] = useState(value ?? '');
+  return (
+    <input
+      className="input h-8 w-32 px-2 py-1 text-xs"
+      maxLength={40}
+      placeholder="Invoice no."
+      value={text}
+      disabled={saving}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => { if (text.trim() !== (value ?? '')) onSave(text.trim()); }}
+    />
+  );
+}
+
 export default function PayrollRunDetail() {
   const { can } = useAuth();
   const id = Number(useParams().id);
   const navigate = useNavigate();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pendingAction, setPendingAction] = useState<RunAction | null>(null);
-  const [adjusting, setAdjusting] = useState<Payslip | null>(null);
+  const [adjusting, setAdjusting] = useState<SheetRow | null>(null);
   const qc = useQueryClient();
   const run = useQuery({ queryKey: ['payroll', 'run', id], queryFn: () => payrollApi.run(id), enabled: id > 0 });
   const allRuns = useQuery({ queryKey: ['payroll', 'runs'], queryFn: () => payrollApi.runs() });
@@ -178,7 +204,10 @@ export default function PayrollRunDetail() {
     onSuccess: () => { refresh(); navigate('/payroll'); },
   });
   const bank = useMutation({ mutationFn: () => payrollApi.bankFile(id) });
-  const pdf = useMutation({ mutationFn: (payslipId: number) => payrollApi.payslipPdf(payslipId) });
+  const saveInvoice = useMutation({
+    mutationFn: ({ payslipId, value }: { payslipId: number; value: string }) => payrollApi.updateInvoice(payslipId, value),
+    onSuccess: refresh,
+  });
   const sheet = useQuery({ queryKey: ['payroll', 'sheet', id], queryFn: () => payrollApi.sheet(id), enabled: id > 0 });
   const excel = useMutation({ mutationFn: () => payrollApi.sheetExcel(id) });
 
@@ -188,9 +217,10 @@ export default function PayrollRunDetail() {
   const r = run.data;
   const cur = currencyOf(r.entity);
   const dp = cur === 'SAR' ? 2 : 3;
+  const isBH = r.entity === 'BH';
   const t = r.totals?.[0];
   const sheetData = sheet.data;
-  const error = (pendingAction ? undefined : act.error) ?? recalc.error ?? bank.error ?? pdf.error ?? excel.error;
+  const error = (pendingAction ? undefined : act.error) ?? recalc.error ?? bank.error ?? excel.error ?? saveInvoice.error;
   const busy = act.isPending || recalc.isPending || remove.isPending;
   const info = pendingAction ? ACTION_TEXT[pendingAction] : undefined;
   const amt = (v: string) => (Number(v) === 0 ? '—' : Number(v).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp }));
@@ -198,19 +228,22 @@ export default function PayrollRunDetail() {
 
   const from = dayjs(`${r.period}-01`);
   const to = from.endOf('month');
+  const payDate = dayjs(`${r.period}-25`); // pay day is the 25th of the payroll month
   const stageIndex = STAGES.findIndex((s) => s.status === r.status);
   const forward = FORWARD[r.status];
   const backAvailable = BACK_ALLOWED.includes(r.status);
   const checks = (r.warnings ?? []).filter((w) => !w.skipped);
   const skipped = (r.warnings ?? []).filter((w) => w.skipped);
   const canAdjust = r.status === 'draft' && can(P.payrollEdit);
+  const canEditInvoice = (r.status === 'draft' || r.status === 'under_review') && can(P.payrollEdit);
 
   // the same month's run in the other entity, for the switcher
   const sameMonth = (allRuns.data ?? []).filter((x) => x.period === r.period);
 
   // columns with no amounts this month are left off the table; gross and net always show
   const visibleCols = sheetData ? sheetData.columns.filter((c) => c.group === 'total' || Number(sheetData.totals[c.key]) !== 0) : [];
-  const detailSpan = r.entity === 'BH' ? 5 : 4;
+  const detailSpan = isBH ? 5 : 4;
+  const payHeads = isBH ? ['Payment method', 'Contract'] : ['IBAN', 'Invoice number', 'Payment status'];
   const colLabel = (key: string, label: string) => (r.entity === 'SA' && SA_LABEL[key]) || label;
   const sumGroup = (group: string) =>
     sheetData ? sheetData.columns.filter((c) => c.group === group).reduce((s, c) => s + Number(sheetData.totals[c.key] ?? 0), 0) : null;
@@ -221,7 +254,7 @@ export default function PayrollRunDetail() {
     <>
       <p className="text-xs text-slate-500">Payroll / Payroll run</p>
       <PageHeader
-        title={`Payroll run · ${ENTITY[r.entity].short}`}
+        title="Payroll run"
         subtitle="Review, approve and pay this month's salaries."
         actions={
           <div className="flex flex-wrap gap-2">
@@ -298,7 +331,9 @@ export default function PayrollRunDetail() {
           </div>
         }
       >
-        <p className="mb-4 text-sm text-slate-500">Period {from.format('DD/MM/YYYY')} – {to.format('DD/MM/YYYY')} · {cur}</p>
+        <p className="mb-4 text-sm text-slate-500">
+          Pay date {payDate.format('DD/MM/YYYY')} · period {from.format('DD/MM/YYYY')} – {to.format('DD/MM/YYYY')} · {cur}
+        </p>
         <ol className="grid gap-3 md:grid-cols-5">
           {STAGES.map((s, i) => {
             const done = i < stageIndex || r.status === 'paid';
@@ -326,10 +361,10 @@ export default function PayrollRunDetail() {
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <Metric label="Employees paid" value={String(sheetData?.rows.length ?? t?.employees ?? 0)} hint="active contracts" />
-        <Metric label="Gross salary" value={sheetData ? money(Number(sheetData.totals.gross)) : '—'} hint="before deductions" />
+        <Metric label="Gross salary" value={sheetData ? money(Number(sheetData.totals.gross)) : '—'} hint="basic + allowances" />
         <Metric label="Total additions" value={additions === null ? '—' : money(additions)} hint="reimbursement, incentive, overtime" />
         <Metric label="Total deductions" value={deductions === null ? '—' : money(deductions)} hint="SIO, loans, leave" />
-        <Metric label="Net pay" value={sheetData ? money(Number(sheetData.totals.net)) : '—'} hint="to bank" />
+        <Metric label="Net pay" value={sheetData ? money(Number(sheetData.totals.net)) : '—'} hint={`to bank on ${payDate.format('DD/MM')}`} />
       </div>
 
       <Card
@@ -353,29 +388,63 @@ export default function PayrollRunDetail() {
                   {groupRuns(visibleCols).map((g, i) => (
                     <th key={i} colSpan={g.span} className={clsx('px-2 py-1.5 text-center text-white', GROUP_CLS[g.group])}>{GROUP_LABEL[g.group]}</th>
                   ))}
+                  <th colSpan={payHeads.length} className={clsx('px-2 py-1.5 text-center text-white', GROUP_CLS.payment)}>
+                    {isBH ? 'Payment & contract' : 'Payment'}
+                  </th>
+                  {canAdjust && <th className="bg-slate-800" />}
                 </tr>
                 <tr className="text-left text-slate-500">
                   <th className="px-2 py-2">No.</th>
                   <th className="px-2 py-2">Employee name</th>
                   <th className="px-2 py-2 text-right">Working days</th>
-                  {r.entity === 'BH' && <th className="px-2 py-2">Client</th>}
+                  {isBH && <th className="px-2 py-2">Client</th>}
                   <th className="px-2 py-2">Job title</th>
                   {visibleCols.map((c) => (
                     <th key={c.key} className={clsx('px-2 py-2 text-right font-medium text-slate-700', GROUP_TINT[c.group])}>{colLabel(c.key, c.label)}</th>
                   ))}
+                  {payHeads.map((h) => (
+                    <th key={h} className={clsx('px-2 py-2 font-medium text-slate-700', GROUP_TINT.payment)}>{h}</th>
+                  ))}
+                  {canAdjust && <th />}
                 </tr>
               </thead>
               <tbody>
                 {sheetData.rows.map((row) => (
-                  <tr key={row.employeeCode} className="border-t border-slate-100">
+                  <tr key={row.payslipId} className="border-t border-slate-100">
                     <td className="px-2 py-2">{row.no}</td>
                     <td className="px-2 py-2 font-medium text-slate-900">{row.employeeName}</td>
                     <td className="px-2 py-2 text-right">{row.workingDays}</td>
-                    {r.entity === 'BH' && <td className="px-2 py-2">{row.client}</td>}
+                    {isBH && <td className="px-2 py-2">{row.client}</td>}
                     <td className="px-2 py-2">{row.jobTitle}</td>
                     {visibleCols.map((c) => (
                       <td key={c.key} className="px-2 py-2 text-right tabular-nums">{amt(row.amounts[c.key])}</td>
                     ))}
+                    {isBH ? (
+                      <>
+                        <td className={clsx('px-2 py-2', !row.paymentMethod && 'text-amber-700')}>{row.paymentMethod ?? 'Missing bank details'}</td>
+                        <td className="px-2 py-2">{row.contractStatus}</td>
+                      </>
+                    ) : (
+                      <>
+                        <td className="whitespace-nowrap px-2 py-2 font-mono text-[11px]">{row.iban ?? '—'}</td>
+                        <td className="px-2 py-2">
+                          {canEditInvoice ? (
+                            <InvoiceInput
+                              key={row.payslipId}
+                              value={row.invoiceNumber}
+                              saving={saveInvoice.isPending && saveInvoice.variables?.payslipId === row.payslipId}
+                              onSave={(v) => saveInvoice.mutate({ payslipId: row.payslipId, value: v })}
+                            />
+                          ) : (row.invoiceNumber ?? '—')}
+                        </td>
+                        <td className="px-2 py-2">{row.paymentStatus}</td>
+                      </>
+                    )}
+                    {canAdjust && (
+                      <td className="whitespace-nowrap px-2 py-2 text-right">
+                        <Button variant="secondary" className="px-2.5 py-1 text-xs" onClick={() => setAdjusting(row)}>Change</Button>
+                      </td>
+                    )}
                   </tr>
                 ))}
                 <tr className="border-t-2 border-slate-300 font-semibold">
@@ -383,10 +452,17 @@ export default function PayrollRunDetail() {
                   {visibleCols.map((c) => (
                     <td key={c.key} className="px-2 py-2 text-right tabular-nums">{amt(sheetData.totals[c.key])}</td>
                   ))}
+                  <td colSpan={payHeads.length} />
+                  {canAdjust && <td />}
                 </tr>
               </tbody>
             </table>
           </div>
+        )}
+        {canAdjust && (
+          <p className="mt-3 text-xs text-slate-500">
+            Change adds a bonus or deduction for this month. A second person approves it under Changes this month, then press Recalculate.
+          </p>
         )}
       </Card>
 
@@ -401,7 +477,7 @@ export default function PayrollRunDetail() {
             {skipped.map((w, i) => (
               <li key={i} className="flex flex-wrap items-center gap-3 py-2.5">
                 <span className="font-medium text-slate-900">{w.employee ?? 'Employee'}</span>
-                <span className="rounded bg-red-50 px-2 py-0.5 text-xs text-red-700">Left out</span>
+                <span className="rounded bg-red-50 px-2 py-0.5 text-xs text-red-700">{tagOf(w)}</span>
                 <span className="text-slate-600">{w.message}</span>
               </li>
             ))}
@@ -409,41 +485,8 @@ export default function PayrollRunDetail() {
         )}
       </Card>
 
-      <Card title="Payslips" className="mt-6">
-        {canAdjust && (
-          <p className="mb-3 text-xs text-slate-500">
-            Use Bonus / deduction to add or take off an amount for this month. A second person approves it under Changes this month, then press Recalculate.
-          </p>
-        )}
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs uppercase text-slate-500">
-              <tr><th className="py-2">Employee</th><th>Department</th><th className="text-right">Gross</th><th className="text-right">Deductions</th><th className="text-right">Net</th><th /></tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {(r.payslips ?? []).map((p) => (
-                <tr key={p.id}>
-                  <td className="py-2.5"><span className="font-medium text-slate-900">{p.employeeName}</span><p className="text-xs text-slate-500">{p.employeeCode}</p></td>
-                  <td>{p.department ?? '-'}</td>
-                  <td className="text-right">{fmtMoney(p.grossSalary, p.currency)}</td>
-                  <td className="text-right">{fmtMoney(p.totalDeductions, p.currency)}</td>
-                  <td className="text-right font-medium">{fmtMoney(p.netSalary, p.currency)}</td>
-                  <td className="whitespace-nowrap text-right">
-                    {canAdjust && (
-                      <Button variant="secondary" className="mr-2 px-2.5 py-1 text-xs" onClick={() => setAdjusting(p)}>Bonus / deduction</Button>
-                    )}
-                    <Button variant="secondary" className="px-2.5 py-1 text-xs" loading={pdf.isPending && pdf.variables === p.id} onClick={() => pdf.mutate(p.id)}>PDF</Button>
-                  </td>
-                </tr>
-              ))}
-              {(r.payslips ?? []).length === 0 && <tr><td colSpan={6} className="py-6 text-center text-slate-500">No employees in this run.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-
       {adjusting && (
-        <AdjustDialog key={adjusting.id} slip={adjusting} period={r.period} onClose={() => setAdjusting(null)} />
+        <AdjustDialog key={adjusting.payslipId} target={adjusting} currency={cur} period={r.period} onClose={() => setAdjusting(null)} />
       )}
 
       <ConfirmDialog

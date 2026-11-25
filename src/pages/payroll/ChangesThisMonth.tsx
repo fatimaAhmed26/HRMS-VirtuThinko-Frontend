@@ -1,8 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { useState, type FormEvent } from 'react';
-import type { PayItem, PayItemType } from '../../types';
-import { Modal } from '../../components/ui/Modal';
 import * as employeesApi from '../../api/employees';
 import * as payrollApi from '../../api/payroll';
 import { useAuth } from '../../auth/useAuth';
@@ -11,28 +9,42 @@ import { Card } from '../../components/ui/Card';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { ErrorMessage } from '../../components/ui/Feedback';
 import { PageHeader } from '../../components/ui/PageHeader';
-import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Loading } from '../../components/ui/Spinner';
-import { fullName } from '../../lib/format';
+import { fullName, monthName } from '../../lib/format';
 import { P } from '../../lib/permissions';
+import type { PayItem } from '../../types';
 
 type Filter = 'pending' | 'approved' | 'rejected' | '';
 const FILTERS: { value: Filter; label: string }[] = [
-  { value: 'pending', label: 'Waiting approval' }, { value: 'approved', label: 'Approved' },
+  { value: 'pending', label: 'Waiting approval' }, { value: 'approved', label: 'Applied' },
   { value: 'rejected', label: 'Rejected' }, { value: '', label: 'All' },
 ];
+const STATUS_LABEL: Record<string, string> = { pending: 'Waiting approval', approved: 'Applied', rejected: 'Rejected' };
+const STATUS_CLS: Record<string, string> = {
+  pending: 'bg-amber-50 text-amber-800', approved: 'bg-green-50 text-green-700', rejected: 'bg-red-50 text-red-700',
+};
+
 const thisMonth = () => new Date().toISOString().slice(0, 7);
-const blank = { employeeId: '', typeId: '', amount: '', recurring: false, fromPeriod: thisMonth(), toPeriod: '', reason: '' };
+const blank = { employeeId: '', typeId: '', amount: '', recurring: false, toPeriod: '', reason: '' };
 type Form = typeof blank;
+
+// what the change does, in words: the note, and whether it is one month or recurring
+const detailOf = (i: PayItem) =>
+  [i.reason, i.recurring ? `Recurring from ${i.fromPeriod}${i.toPeriod ? ` to ${i.toPeriod}` : ''}` : 'This month only']
+    .filter(Boolean)
+    .join(' · ');
 
 export default function ChangesThisMonth() {
   const { can } = useAuth();
   const qc = useQueryClient();
+  const [period, setPeriod] = useState(thisMonth());
   const [filter, setFilter] = useState<Filter>('pending');
   const [form, setForm] = useState<Form>(blank);
   const [toDelete, setToDelete] = useState<{ id: number; label: string } | null>(null);
-  const [editing, setEditing] = useState<PayItem | null>(null);
-  const items = useQuery({ queryKey: ['payroll', 'items', filter], queryFn: () => payrollApi.items(filter ? { status: filter } : {}) });
+  const items = useQuery({
+    queryKey: ['payroll', 'items', period, filter],
+    queryFn: () => payrollApi.items({ period, ...(filter ? { status: filter } : {}) }),
+  });
   const types = useQuery({ queryKey: ['payroll', 'item-types'], queryFn: payrollApi.itemTypes });
   const employees = useQuery({ queryKey: ['employees', 'active-list'], queryFn: () => employeesApi.list({ status: 'active', pageSize: 100 }) });
 
@@ -43,7 +55,7 @@ export default function ChangesThisMonth() {
       typeId: Number(form.typeId),
       amount: Number(form.amount),
       recurring: form.recurring,
-      fromPeriod: form.fromPeriod,
+      fromPeriod: period,
       toPeriod: form.recurring && form.toPeriod ? form.toPeriod : undefined,
       reason: form.reason.trim() || undefined,
     }),
@@ -66,10 +78,13 @@ export default function ChangesThisMonth() {
 
   return (
     <>
-      <PageHeader title="Changes this month" subtitle="Allowances, deductions and other changes. Approved changes go into the next payroll run." />
+      <PageHeader
+        title="Changes this month"
+        subtitle="Bonuses, deductions and other changes for the month. An approved change is picked up when the run is recalculated."
+      />
 
       {can(P.payrollCreate) && (
-        <Card title="Add an allowance or deduction" className="mb-6">
+        <Card title={`Add a change · ${monthName(period)}`} className="mb-6">
           <form onSubmit={submit} className="grid gap-3 md:grid-cols-3">
             <label className="text-sm">
               <span className="mb-1 block font-medium text-slate-700">Employee</span>
@@ -82,18 +97,14 @@ export default function ChangesThisMonth() {
               <span className="mb-1 block font-medium text-slate-700">Type</span>
               <select className="input" required value={form.typeId} onChange={(e) => set('typeId', e.target.value)}>
                 <option value="">Select…</option>
-                {(types.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.name} ({t.kind})</option>)}
+                {(types.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.name} ({t.kind === 'earning' ? 'addition' : 'deduction'})</option>)}
               </select>
             </label>
             <label className="text-sm">
               <span className="mb-1 block font-medium text-slate-700">Amount</span>
               <input type="number" min="0" step="0.001" className="input" required value={form.amount} onChange={(e) => set('amount', e.target.value)} />
             </label>
-            <label className="text-sm">
-              <span className="mb-1 block font-medium text-slate-700">From month</span>
-              <input type="month" className="input" required value={form.fromPeriod} onChange={(e) => set('fromPeriod', e.target.value)} />
-            </label>
-            <label className="flex items-center gap-2 pt-6 text-sm">
+            <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={form.recurring} onChange={(e) => set('recurring', e.target.checked)} /> Recurring
             </label>
             {form.recurring && (
@@ -103,19 +114,23 @@ export default function ChangesThisMonth() {
               </label>
             )}
             <label className="text-sm md:col-span-3">
-              <span className="mb-1 block font-medium text-slate-700">Reason</span>
-              <input className="input" maxLength={255} value={form.reason} onChange={(e) => set('reason', e.target.value)} />
+              <span className="mb-1 block font-medium text-slate-700">Note</span>
+              <input className="input" maxLength={255} value={form.reason} onChange={(e) => set('reason', e.target.value)} placeholder="Reason" />
             </label>
             <div className="flex items-center gap-3 md:col-span-3">
-              <Button type="submit" loading={create.isPending}>Add to payroll</Button>
-              <span className="text-xs text-slate-500">It counts only after it is approved.</span>
+              <Button type="submit" loading={create.isPending}>Add to {monthName(period)} run</Button>
+              <span className="text-xs text-slate-500">It counts only after another person approves it.</span>
             </div>
             <div className="md:col-span-3"><ErrorMessage error={create.error} /></div>
           </form>
         </Card>
       )}
 
-      <div className="mb-3 flex flex-wrap gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <label className="mr-2 flex items-center gap-2 text-sm">
+          <span className="font-medium text-slate-700">Month</span>
+          <input type="month" className="input w-auto" value={period} onChange={(e) => e.target.value && setPeriod(e.target.value)} />
+        </label>
         {FILTERS.map((f) => (
           <button
             key={f.label}
@@ -135,19 +150,23 @@ export default function ChangesThisMonth() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-left text-xs uppercase text-slate-500">
-                <tr><th className="py-2">Employee</th><th>Item</th><th className="text-right">Amount</th><th>Period</th><th>Reason</th><th>Status</th><th /></tr>
+                <tr>
+                  <th className="py-2">Employee</th><th>Change</th><th>From</th><th>Detail</th><th className="text-right">Effect</th><th>Status</th><th />
+                </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {(items.data ?? []).map((i) => (
                   <tr key={i.id}>
                     <td className="py-2.5"><span className="font-medium text-slate-900">{i.employee ? fullName(i.employee) : '-'}</span><p className="text-xs text-slate-500">{i.employee?.employeeCode}</p></td>
-                    <td>{i.type?.name ?? '-'}<p className="text-xs text-slate-500">{i.type?.kind}</p></td>
-                    <td className={clsx('text-right font-medium', i.type?.kind === 'deduction' ? 'text-red-700' : 'text-green-700')}>
+                    <td>{i.type?.name ?? '-'}</td>
+                    <td className="text-slate-600">Manual</td>
+                    <td className="max-w-xs truncate">{detailOf(i)}</td>
+                    <td className={clsx('whitespace-nowrap text-right font-medium', i.type?.kind === 'deduction' ? 'text-red-700' : 'text-green-700')}>
                       {i.type?.kind === 'deduction' ? '−' : '+'}{Number(i.amount).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 3 })}
                     </td>
-                    <td className="whitespace-nowrap">{i.recurring ? `${i.fromPeriod} to ${i.toPeriod ?? 'open'}` : i.fromPeriod}</td>
-                    <td className="max-w-xs truncate">{i.reason ?? '-'}</td>
-                    <td><StatusBadge status={i.status} /></td>
+                    <td>
+                      <span className={clsx('rounded-full px-2 py-0.5 text-xs font-medium', STATUS_CLS[i.status])}>{STATUS_LABEL[i.status] ?? i.status}</span>
+                    </td>
                     <td className="whitespace-nowrap text-right">
                       {i.status === 'pending' && can(P.payrollApprove) && (
                         <span className="flex justify-end gap-1.5">
@@ -156,29 +175,20 @@ export default function ChangesThisMonth() {
                         </span>
                       )}
                       {i.status === 'pending' && can(P.payrollEdit) && (
-                        <Button variant="secondary" className="ml-1.5 px-2.5 py-1 text-xs" onClick={() => setEditing(i)}>Edit</Button>
-                      )}
-                      {i.status === 'pending' && can(P.payrollEdit) && (
-                        <Button variant="secondary" className="ml-1.5 px-2.5 py-1 text-xs" onClick={() => { remove.reset(); setToDelete({ id: i.id, label: `${i.type?.name ?? 'This item'} for ${i.employee ? fullName(i.employee) : 'this employee'}` }); }}>Delete</Button>
+                        <Button variant="secondary" className="ml-1.5 px-2.5 py-1 text-xs" onClick={() => { remove.reset(); setToDelete({ id: i.id, label: `${i.type?.name ?? 'This change'} for ${i.employee ? fullName(i.employee) : 'this employee'}` }); }}>Delete</Button>
                       )}
                     </td>
                   </tr>
                 ))}
-                {(items.data ?? []).length === 0 && <tr><td colSpan={7} className="py-6 text-center text-slate-500">Nothing here.</td></tr>}
+                {(items.data ?? []).length === 0 && <tr><td colSpan={7} className="py-6 text-center text-slate-500">Nothing here for {monthName(period)}.</td></tr>}
               </tbody>
             </table>
           </div>
         </Card>
       )}
-      <EditItemDialog
-        item={editing}
-        types={types.data ?? []}
-        onClose={() => setEditing(null)}
-        onSaved={() => { setEditing(null); refresh(); }}
-      />
       <ConfirmDialog
         open={!!toDelete}
-        title="Delete this item?"
+        title="Delete this change?"
         message={`${toDelete?.label ?? ''} will be deleted. This cannot be undone.`}
         loading={remove.isPending}
         error={remove.error}
@@ -188,69 +198,3 @@ export default function ChangesThisMonth() {
     </>
   );
 }
-
-function EditItemDialog({ item, types, onClose, onSaved }: { item: PayItem | null; types: PayItemType[]; onClose: () => void; onSaved: () => void }) {
-  return (
-    <Modal title="Edit change" open={!!item} onClose={onClose} size="sm">
-      {item && <EditItemForm key={item.id} item={item} types={types} onCancel={onClose} onSaved={onSaved} />}
-    </Modal>
-  );
-}
-
-function EditItemForm({ item, types, onCancel, onSaved }: { item: PayItem; types: PayItemType[]; onCancel: () => void; onSaved: () => void }) {
-  const [typeId, setTypeId] = useState(String(item.type?.id ?? ''));
-  const [amount, setAmount] = useState(String(Number(item.amount)));
-  const [recurring, setRecurring] = useState(item.recurring);
-  const [fromPeriod, setFromPeriod] = useState(item.fromPeriod);
-  const [toPeriod, setToPeriod] = useState(item.toPeriod ?? '');
-  const [reason, setReason] = useState(item.reason ?? '');
-  const save = useMutation({
-    mutationFn: () => payrollApi.updateItem(item.id, {
-      typeId: Number(typeId),
-      amount: Number(amount),
-      recurring,
-      fromPeriod,
-      toPeriod: recurring ? (toPeriod || null) : null,
-      reason: reason.trim() || null,
-    }),
-    onSuccess: onSaved,
-  });
-
-  return (
-    <form onSubmit={(e) => { e.preventDefault(); save.mutate(); }} className="space-y-4">
-      <label className="block text-sm">
-        <span className="mb-1 block font-medium text-slate-700">Type</span>
-        <select className="input" required value={typeId} onChange={(e) => setTypeId(e.target.value)}>
-          {types.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.kind})</option>)}
-        </select>
-      </label>
-      <label className="block text-sm">
-        <span className="mb-1 block font-medium text-slate-700">Amount</span>
-        <input type="number" min="0" step="0.001" className="input" required value={amount} onChange={(e) => setAmount(e.target.value)} />
-      </label>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={recurring} onChange={(e) => setRecurring(e.target.checked)} /> Recurring
-      </label>
-      <label className="block text-sm">
-        <span className="mb-1 block font-medium text-slate-700">{recurring ? 'From month' : 'Month'}</span>
-        <input type="month" className="input" required value={fromPeriod} onChange={(e) => setFromPeriod(e.target.value)} />
-      </label>
-      {recurring && (
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium text-slate-700">Until (optional)</span>
-          <input type="month" className="input" value={toPeriod} onChange={(e) => setToPeriod(e.target.value)} />
-        </label>
-      )}
-      <label className="block text-sm">
-        <span className="mb-1 block font-medium text-slate-700">Reason</span>
-        <input className="input" maxLength={255} value={reason} onChange={(e) => setReason(e.target.value)} />
-      </label>
-      <ErrorMessage error={save.error} />
-      <div className="flex justify-end gap-3">
-        <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" loading={save.isPending}>Save changes</Button>
-      </div>
-    </form>
-  );
-}
-

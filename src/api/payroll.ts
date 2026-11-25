@@ -8,16 +8,23 @@ export const createRun = (period: string, entity: Entity) => api.post<PayrollRun
 export const recalculate = (id: number) => api.post<PayrollRun>(`/payroll/runs/${id}/recalculate`).then((r) => r.data);
 export const deleteRun = (id: number) => api.delete(`/payroll/runs/${id}`);
 
-// the run laid out like the payroll sheet: employee details, salary & allowances, additions, deductions, net
+// the run laid out like the payroll sheet: employee details, salary & allowances, additions, deductions, net, payment
 export interface SheetColumn { key: string; label: string; group: 'salary' | 'addition' | 'total' | 'deduction' }
 export interface SheetRow {
   no: number;
+  payslipId: number;
+  employeeId: number;
   employeeCode: string;
   employeeName: string;
   workingDays: number;
   client: string;
   jobTitle: string;
   amounts: Record<string, string>;
+  paymentMethod: string | null; // bank name; null = no bank details on the employee record
+  iban: string | null;
+  invoiceNumber: string | null;
+  paymentStatus: string;
+  contractStatus: string;
 }
 export interface PayrollSheet {
   id: number;
@@ -45,11 +52,36 @@ export const employeePayslips = (employeeId: number) =>
 
 export const payslipPdf = (id: number) => downloadFile(`/payroll/payslips/${id}/pdf`, `payslip-${id}.pdf`);
 
+// one payslip with its lines (payslips page)
+export interface PayLine { code: string; name: string; amount: string; source?: string; note?: string; rate?: number }
+export interface PayslipDetail {
+  id: number;
+  runId: number;
+  employeeCode: string;
+  employeeName: string;
+  department: string | null;
+  jobTitle: string | null;
+  currency: string;
+  earnings: PayLine[];
+  deductions: PayLine[];
+  grossSalary: string;
+  totalDeductions: string;
+  netSalary: string;
+  invoiceNumber: string | null;
+  run: { period: string; status: PayrollStatus };
+}
+export const payslip = (id: number) => api.get<PayslipDetail>(`/payroll/payslips/${id}`).then((r) => r.data);
+export const updateInvoice = (payslipId: number, invoiceNumber: string) =>
+  api.patch<{ id: number; invoiceNumber: string | null }>(`/payroll/payslips/${payslipId}`, { invoiceNumber }).then((r) => r.data);
+export const emailPayslip = (id: number) => api.post(`/payroll/payslips/${id}/email`);
+export const emailRunPayslips = (runId: number) =>
+  api.post<{ sent: number; failed: { employeeCode: string; message: string }[] }>(`/payroll/runs/${runId}/email-payslips`).then((r) => r.data);
+
 export const itemTypes = () => api.get<PayItemType[]>('/payroll/item-types').then((r) => r.data);
 export const createItemType = (data: Pick<PayItemType, 'code' | 'name' | 'kind'> & { contributory?: boolean }) =>
   api.post<PayItemType>('/payroll/item-types', data).then((r) => r.data);
 
-export const items = (params: { employeeId?: number; status?: 'pending' | 'approved' | 'rejected' } = {}) =>
+export const items = (params: { employeeId?: number; status?: 'pending' | 'approved' | 'rejected'; period?: string } = {}) =>
   api.get<PayItem[]>('/payroll/items', { params }).then((r) => r.data);
 export const createItem = (data: { employeeId: number; typeId: number; amount: number; recurring?: boolean; fromPeriod: string; toPeriod?: string; reason?: string }) =>
   api.post<PayItem>('/payroll/items', data).then((r) => r.data);
