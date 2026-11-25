@@ -12,6 +12,45 @@ import { P } from '../../lib/permissions';
 
 const blank = { code: '', name: '', kind: 'earning' as 'earning' | 'deduction', contributory: false };
 
+// Employee GOSI share for Saudi nationals. Until it is set, KSA net pay leaves out GOSI deductions (the payroll screens show a banner).
+function GosiCard() {
+  const { can } = useAuth();
+  const qc = useQueryClient();
+  const gosi = useQuery({ queryKey: ['payroll', 'gosi'], queryFn: payrollApi.gosiSetting });
+  const [text, setText] = useState<string | null>(null);
+  const shown = text ?? (gosi.data?.gosiEmployeeRate != null ? String(gosi.data.gosiEmployeeRate) : '');
+  const save = useMutation({
+    mutationFn: (rate: number | null) => payrollApi.saveGosiSetting(rate),
+    onSuccess: () => { setText(null); qc.invalidateQueries({ queryKey: ['payroll', 'gosi'] }); },
+  });
+  const parsed = shown.trim() === '' ? null : Number(shown);
+  const valid = parsed === null || (Number.isFinite(parsed) && parsed >= 0 && parsed <= 30);
+
+  return (
+    <Card title="Social insurance (KSA)" className="mb-6">
+      <p className="mb-3 text-sm text-slate-600">
+        Employee GOSI share for Saudi nationals. Until it is set, KSA net pay leaves out GOSI deductions. Leave it empty to clear it.
+      </p>
+      <form onSubmit={(e) => { e.preventDefault(); if (valid) save.mutate(parsed); }} className="flex flex-wrap items-end gap-3">
+        <label className="text-sm">
+          <span className="mb-1 block font-medium text-slate-700">Employee GOSI share (%)</span>
+          <input
+            className="input w-40"
+            inputMode="decimal"
+            placeholder="e.g. 9"
+            disabled={!can(P.payrollEdit)}
+            value={shown}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </label>
+        {can(P.payrollEdit) && <Button type="submit" loading={save.isPending} disabled={!valid}>Save</Button>}
+      </form>
+      {!valid && <p className="mt-2 text-xs text-red-700">Enter a number from 0 to 30.</p>}
+      <div className="mt-3"><ErrorMessage error={gosi.error ?? save.error} /></div>
+    </Card>
+  );
+}
+
 export default function PayrollSettings() {
   const { can } = useAuth();
   const qc = useQueryClient();
@@ -30,6 +69,7 @@ export default function PayrollSettings() {
   return (
     <>
       <PageHeader title="Payroll settings" subtitle="Allowance and deduction types that can be used in payroll." />
+      <GosiCard />
       {can(P.payrollEdit) && (
         <Card title="Add a type" className="mb-6">
           <form onSubmit={submit} className="grid gap-3 md:grid-cols-4">

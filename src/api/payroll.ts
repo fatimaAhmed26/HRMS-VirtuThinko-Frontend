@@ -77,6 +77,12 @@ export const emailPayslip = (id: number) => api.post(`/payroll/payslips/${id}/em
 export const emailRunPayslips = (runId: number) =>
   api.post<{ sent: number; failed: { employeeCode: string; message: string }[] }>(`/payroll/runs/${runId}/email-payslips`).then((r) => r.data);
 
+// Employee GOSI share for Saudi nationals (Payroll settings); null = not set, so KSA pay leaves GOSI out
+export interface GosiSetting { gosiEmployeeRate: number | null }
+export const gosiSetting = () => api.get<GosiSetting>('/payroll/social-insurance').then((r) => r.data);
+export const saveGosiSetting = (gosiEmployeeRate: number | null) =>
+  api.patch<GosiSetting>('/payroll/social-insurance', { gosiEmployeeRate }).then((r) => r.data);
+
 export const itemTypes = () => api.get<PayItemType[]>('/payroll/item-types').then((r) => r.data);
 export const createItemType = (data: Pick<PayItemType, 'code' | 'name' | 'kind'> & { contributory?: boolean }) =>
   api.post<PayItemType>('/payroll/item-types', data).then((r) => r.data);

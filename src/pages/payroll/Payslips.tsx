@@ -9,6 +9,7 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { ErrorMessage } from '../../components/ui/Feedback';
 import { PageHeader } from '../../components/ui/PageHeader';
+import GosiBanner from '../../components/payroll/GosiBanner';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Loading } from '../../components/ui/Spinner';
 import { currencyOf, fmtMoney, monthName } from '../../lib/format';
@@ -99,6 +100,7 @@ export default function Payslips() {
         </label>
       </Card>
 
+      {r && <GosiBanner entity={r.entity} />}
       <div className="mb-4"><ErrorMessage error={pdf.error ?? emailOne.error ?? emailAll.error} /></div>
       {notice && <p className="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</p>}
 

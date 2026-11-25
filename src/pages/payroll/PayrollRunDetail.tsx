@@ -14,6 +14,7 @@ import { ErrorMessage } from '../../components/ui/Feedback';
 import { Modal } from '../../components/ui/Modal';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Loading } from '../../components/ui/Spinner';
+import GosiBanner from '../../components/payroll/GosiBanner';
 import { currencyOf, fmtDateTime, fmtMoney, monthName } from '../../lib/format';
 import { P, type Permission } from '../../lib/permissions';
 import type { Entity, PayrollStatus } from '../../types';
@@ -296,6 +297,7 @@ export default function PayrollRunDetail() {
       </div>
       <div className="mb-4"><ErrorMessage error={error} /></div>
 
+      <GosiBanner entity={r.entity} />
       {checks.length > 0 && (
         <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <p className="font-medium">Check before approving</p>
