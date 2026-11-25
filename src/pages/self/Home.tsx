@@ -4,12 +4,10 @@ import { Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import * as dashboardApi from '../../api/dashboard';
 import * as documentsApi from '../../api/documents';
-import * as requestsApi from '../../api/requests';
 import { AnnouncementCard } from '../../components/AnnouncementCard';
 import { Card } from '../../components/ui/Card';
 import { EmptyState, ErrorMessage } from '../../components/ui/Feedback';
 import { Loading } from '../../components/ui/Spinner';
-import { StatusBadge } from '../../components/ui/StatusBadge';
 import { fmtDate } from '../../lib/format';
 import { expiryStatus } from './docStatus';
 import { ServiceTile } from './ServiceTile';
@@ -26,7 +24,6 @@ const greeting = () => {
 export default function EmployeeHome() {
   const { data, isLoading, error } = useQuery({ queryKey: ['dashboard', 'me'], queryFn: dashboardApi.employeeHome });
   const linked = !!data?.employee;
-  const { data: requests = [] } = useQuery({ queryKey: ['requests', 'me'], queryFn: requestsApi.mine, enabled: linked });
   const { data: documents = [] } = useQuery({ queryKey: ['documents', 'me'], queryFn: documentsApi.mine, enabled: linked });
 
   const [latest, ...others] = data?.announcements ?? [];
@@ -109,16 +106,8 @@ export default function EmployeeHome() {
                 )}
               </Card>
 
-              <Card title="My requests" action={<Link to="/my/requests" className="text-sm text-brand-600 hover:underline">New request</Link>}>
-                {requests.length === 0 ? <EmptyState title="No requests yet" /> : (
-                  <ul className="space-y-3 text-sm">
-                    {requests.slice(0, 4).map((r) => (
-                      <li key={r.id} className="flex items-center justify-between gap-2">
-                        <span>{r.type?.name}</span><StatusBadge status={r.status} />
-                      </li>
-                    ))}
-                  </ul>
-                )}
+              <Card title="Certificates & forms" action={<Link to="/my/forms" className="text-sm text-brand-600 hover:underline">Open</Link>}>
+                <p className="text-sm text-slate-600">Download a certificate or form as a PDF, then email it to HR.</p>
               </Card>
 
               <Card title="Announcements" action={<Link to="/my/announcements" className="text-sm text-brand-600 hover:underline">All</Link>}>
