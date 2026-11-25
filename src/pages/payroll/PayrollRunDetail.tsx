@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import dayjs from 'dayjs';
 import { Check } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import * as payrollApi from '../../api/payroll';
 import type { RunAction } from '../../api/payroll';
@@ -11,11 +11,12 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { ErrorMessage } from '../../components/ui/Feedback';
+import { Modal } from '../../components/ui/Modal';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Loading } from '../../components/ui/Spinner';
 import { currencyOf, fmtDateTime, fmtMoney, monthName } from '../../lib/format';
 import { P, type Permission } from '../../lib/permissions';
-import type { Entity, PayrollStatus } from '../../types';
+import type { Entity, Payslip, PayrollStatus } from '../../types';
 
 // The five stages shown on the design, each one tied to a server status
 const STAGES: { status: PayrollStatus; label: string; hint: string }[] = [
@@ -82,12 +83,90 @@ function Metric({ label, value, hint }: { label: string; value: string; hint: st
   );
 }
 
+// A bonus or deduction for one employee in this draft run, for this month only. It is saved as a change
+// that another person approves under "Changes this month"; then the run is recalculated.
+function AdjustDialog({ slip, period, onClose }: { slip: Payslip; period: string; onClose: () => void }) {
+  const qc = useQueryClient();
+  const types = useQuery({ queryKey: ['payroll', 'item-types'], queryFn: payrollApi.itemTypes });
+  const [typeId, setTypeId] = useState('');
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  const add = useMutation({
+    mutationFn: () => payrollApi.createItem({
+      employeeId: slip.employeeId,
+      typeId: Number(typeId),
+      amount: Number(amount),
+      fromPeriod: period,
+      recurring: false,
+      reason: reason.trim() || undefined,
+    }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['payroll'] });
+      setSaved(true);
+    },
+  });
+
+  function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!typeId) return setFormError('Choose a bonus or deduction type');
+    if (!(Number(amount) > 0)) return setFormError('Enter an amount greater than 0');
+    setFormError(null);
+    add.mutate();
+  }
+
+  const month = monthName(period);
+  return (
+    <Modal title={`Bonus or deduction · ${slip.employeeName}`} open onClose={onClose} size="sm">
+      {saved ? (
+        <div className="space-y-4 text-sm text-slate-700">
+          <p>Saved for {month} as a change waiting for approval.</p>
+          <p>
+            Another HR or payroll user approves it under <span className="font-medium">Changes this month</span>. Then press{' '}
+            <span className="font-medium">Recalculate</span> on this run to put it in the payslip.
+          </p>
+          <div className="flex justify-end"><Button onClick={onClose}>Close</Button></div>
+        </div>
+      ) : (
+        <form onSubmit={onSubmit} noValidate className="space-y-4">
+          <label className="block text-sm">
+            <span className="label">Type</span>
+            <select className="input" value={typeId} onChange={(e) => setTypeId(e.target.value)}>
+              <option value="">Select…</option>
+              {(types.data ?? []).map((t) => (
+                <option key={t.id} value={t.id}>{t.name} ({t.kind === 'earning' ? 'addition' : 'deduction'})</option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-sm">
+            <span className="label">Amount ({slip.currency})</span>
+            <input className="input" type="number" min="0" step="0.001" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </label>
+          <label className="block text-sm">
+            <span className="label">Reason (optional)</span>
+            <input className="input" maxLength={255} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Performance bonus" />
+          </label>
+          <p className="text-xs text-slate-500">Applies to {month} only.</p>
+          <ErrorMessage error={formError ?? add.error ?? types.error} />
+          <div className="flex justify-end gap-3">
+            <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+            <Button type="submit" loading={add.isPending}>Save change</Button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
 export default function PayrollRunDetail() {
   const { can } = useAuth();
   const id = Number(useParams().id);
   const navigate = useNavigate();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pendingAction, setPendingAction] = useState<RunAction | null>(null);
+  const [adjusting, setAdjusting] = useState<Payslip | null>(null);
   const qc = useQueryClient();
   const run = useQuery({ queryKey: ['payroll', 'run', id], queryFn: () => payrollApi.run(id), enabled: id > 0 });
   const allRuns = useQuery({ queryKey: ['payroll', 'runs'], queryFn: () => payrollApi.runs() });
@@ -124,6 +203,7 @@ export default function PayrollRunDetail() {
   const backAvailable = BACK_ALLOWED.includes(r.status);
   const checks = (r.warnings ?? []).filter((w) => !w.skipped);
   const skipped = (r.warnings ?? []).filter((w) => w.skipped);
+  const canAdjust = r.status === 'draft' && can(P.payrollEdit);
 
   // the same month's run in the other entity, for the switcher
   const sameMonth = (allRuns.data ?? []).filter((x) => x.period === r.period);
@@ -330,6 +410,11 @@ export default function PayrollRunDetail() {
       </Card>
 
       <Card title="Payslips" className="mt-6">
+        {canAdjust && (
+          <p className="mb-3 text-xs text-slate-500">
+            Use Bonus / deduction to add or take off an amount for this month. A second person approves it under Changes this month, then press Recalculate.
+          </p>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase text-slate-500">
@@ -343,7 +428,10 @@ export default function PayrollRunDetail() {
                   <td className="text-right">{fmtMoney(p.grossSalary, p.currency)}</td>
                   <td className="text-right">{fmtMoney(p.totalDeductions, p.currency)}</td>
                   <td className="text-right font-medium">{fmtMoney(p.netSalary, p.currency)}</td>
-                  <td className="text-right">
+                  <td className="whitespace-nowrap text-right">
+                    {canAdjust && (
+                      <Button variant="secondary" className="mr-2 px-2.5 py-1 text-xs" onClick={() => setAdjusting(p)}>Bonus / deduction</Button>
+                    )}
                     <Button variant="secondary" className="px-2.5 py-1 text-xs" loading={pdf.isPending && pdf.variables === p.id} onClick={() => pdf.mutate(p.id)}>PDF</Button>
                   </td>
                 </tr>
@@ -353,6 +441,10 @@ export default function PayrollRunDetail() {
           </table>
         </div>
       </Card>
+
+      {adjusting && (
+        <AdjustDialog key={adjusting.id} slip={adjusting} period={r.period} onClose={() => setAdjusting(null)} />
+      )}
 
       <ConfirmDialog
         open={confirmDelete}

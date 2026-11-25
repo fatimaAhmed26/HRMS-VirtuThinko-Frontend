@@ -52,7 +52,6 @@ export const HR_NAV: NavSection[] = [
       { label: 'Payroll run', to: '/payroll' },
       { label: 'Changes this month', to: '/payroll/changes' },
       { label: 'Payslips', to: '/payroll/payslips' },
-      { label: 'Intern stipends', to: '/payroll/stipends' },
       { label: 'History', to: '/payroll/history' },
       { label: 'Settings', to: '/payroll/settings', perms: [P.payrollEdit] },
     ],
@@ -74,11 +73,12 @@ export const HR_NAV: NavSection[] = [
 
 // Employee view (self-service) - same order as the design (Employee · Home, p.65).
 // No payroll here: employees do not see payslips or salary.
+// Certificates and forms are downloaded as PDFs and emailed to HR by the employee; there are no HR requests for employees.
 export const EMPLOYEE_NAV: NavSection[] = [
   { group: 'My work', label: 'Home', icon: Home, to: '/home' },
   { label: 'Self-service', icon: Grid2x2, to: '/my/self-service' },
   { label: 'My profile', icon: User, to: '/my/profile' },
-  { label: 'Requests & certificates', icon: FileText, to: '/my/requests' },
+  { label: 'Certificates & forms', icon: FileText, to: '/my/forms' },
   { label: 'My documents', icon: FolderOpen, to: '/my/documents' },
   { label: 'My contract', icon: FileSignature, to: '/my/contract' },
   {

@@ -47,7 +47,6 @@ import ChangesThisMonth from './pages/payroll/ChangesThisMonth';
 import Payslips from './pages/payroll/Payslips';
 import PayrollHistory from './pages/payroll/PayrollHistory';
 import PayrollSettings from './pages/payroll/PayrollSettings';
-import InternStipends from './pages/payroll/InternStipends';
 import CompanySettings from './pages/settings/CompanySettings';
 import Organization from './pages/settings/Organization';
 import Users from './pages/settings/Users';
@@ -55,7 +54,6 @@ import Roles from './pages/settings/Roles';
 import AuditLog from './pages/settings/AuditLog';
 import EmployeeHome from './pages/self/Home';
 import MyProfile from './pages/self/MyProfile';
-import MyRequests from './pages/self/MyRequests';
 import MyDocuments from './pages/self/MyDocuments';
 import MyContract from './pages/self/MyContract';
 import MyForms from './pages/self/MyForms';
@@ -81,7 +79,8 @@ export default function App() {
           <Route path="home" element={<EmployeeHome />} />
           <Route path="my/self-service" element={<SelfService />} />
           <Route path="my/profile" element={<MyProfile />} />
-          <Route path="my/requests" element={<MyRequests />} />
+          {/* employees no longer send requests to HR; the old address opens the certificates page */}
+          <Route path="my/requests" element={<Navigate to="/my/forms" replace />} />
           <Route path="my/documents" element={<MyDocuments />} />
           <Route path="my/contract" element={<MyContract />} />
           <Route path="my/forms" element={<MyForms />} />
@@ -148,7 +147,6 @@ export default function App() {
             <Route path="runs/:id" element={<PayrollRunDetail />} />
             <Route path="changes" element={<ChangesThisMonth />} />
             <Route path="payslips" element={<Payslips />} />
-            <Route path="stipends" element={<InternStipends />} />
             <Route path="history" element={<PayrollHistory />} />
             <Route path="settings" element={<PayrollSettings />} />
           </Route>
