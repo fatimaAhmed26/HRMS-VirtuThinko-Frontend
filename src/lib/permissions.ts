@@ -30,6 +30,7 @@ export const P = {
   reportExport: 'report:export',
   userView: 'user:view',
   userManage: 'user:manage',
+  loginCreate: 'login:create',
   roleView: 'role:view',
   roleManage: 'role:manage',
   auditView: 'audit:view',

@@ -10,6 +10,9 @@ export function RequireAuth() {
   const location = useLocation();
   if (loading) return <FullPageSpinner />;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  // a new or reset login must choose its own password before anything else
+  if (user.mustChangePassword && location.pathname !== '/change-password') return <Navigate to="/change-password" replace />;
+  if (!user.mustChangePassword && location.pathname === '/change-password') return <Navigate to="/" replace />;
   return <Outlet />;
 }
 

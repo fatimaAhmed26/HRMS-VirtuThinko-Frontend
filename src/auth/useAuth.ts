@@ -7,6 +7,7 @@ export interface AuthState {
   loading: boolean; // true while restoring the session after a page reload
   login: (identifier: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
+  refreshUser: () => Promise<void>; // reloads the signed-in user (e.g. after choosing a password)
   can: (...perms: Permission[]) => boolean; // true if the user has ANY of them
   isHr: boolean;
 }

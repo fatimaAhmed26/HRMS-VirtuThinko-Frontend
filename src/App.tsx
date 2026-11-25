@@ -5,6 +5,7 @@ import { P } from './lib/permissions';
 
 import Login from './pages/Login';
 import NotFound from './pages/NotFound';
+import ChangePassword from './pages/ChangePassword';
 import Notifications from './pages/Notifications';
 import HrDashboard from './pages/hr/Dashboard';
 import HrRequests from './pages/hr/HrRequests';
@@ -68,6 +69,7 @@ export default function App() {
       <Route path="/form/:token" element={<EmployeeForm />} />
 
       <Route element={<RequireAuth />}>
+        <Route path="change-password" element={<ChangePassword />} />
         <Route element={<AppLayout />}>
           <Route index element={<HomeRedirect />} />
           <Route path="notifications" element={<Notifications />} />

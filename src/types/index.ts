@@ -20,6 +20,7 @@ export interface AuthUser {
   employeeId: number | null;
   roles: string[];
   permissions: string[];
+  mustChangePassword?: boolean; // true until the user has chosen their own password
 }
 
 // ───── organisation ─────

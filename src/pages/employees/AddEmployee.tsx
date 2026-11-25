@@ -43,6 +43,7 @@ export default function AddEmployee() {
   const qc = useQueryClient();
   const { user, can } = useAuth();
   const canContract = can(P.contractManage);
+  const canLogin = can(P.loginCreate);
 
   // arriving from "Import completed form": start from what was read; otherwise from a saved draft
   const imported = (useLocation().state as { imported?: ImportResult } | null)?.imported ?? null;
@@ -53,6 +54,7 @@ export default function AddEmployee() {
   const [fileError, setFileError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saved, setSaved] = useState<Saved | null>(null);
+  const [createLogin, setCreateLogin] = useState(false);
   const [sentLink, setSentLink] = useState<onboardingApi.OnboardingLinkItem | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
   const createLink = useMutation({
@@ -88,7 +90,7 @@ export default function AddEmployee() {
       // an uploaded file counts as received by HR
       const checklist = { ...f.checklist };
       for (const key of Object.keys(files) as ChecklistKey[]) checklist[key] = { na: false, received: true };
-      const employee = await employeesApi.create({ ...toPayload(f), documentChecklist: checklist });
+      const employee = await employeesApi.create({ ...toPayload(f), documentChecklist: checklist, createLogin: canLogin && createLogin });
 
       const problems: string[] = [];
       if (canContract && f.monthlySalary) {
@@ -247,6 +249,17 @@ export default function AddEmployee() {
       <ErrorMessage error={fileError} />
       {submitted && Object.keys(errors).length > 0 && (
         <ErrorMessage error={`Please fix the ${Object.keys(errors).length} highlighted field${Object.keys(errors).length === 1 ? '' : 's'} (sections marked in red above).`} />
+      )}
+      {canLogin && (
+        <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm">
+          <input type="checkbox" className="mt-1" checked={createLogin} onChange={(e) => setCreateLogin(e.target.checked)} />
+          <span>
+            <span className="block font-medium text-slate-900">Create a portal login and email the temporary password</span>
+            <span className="block text-xs text-slate-500">
+              Sent to the work email above. The employee chooses their own password at first sign-in. If the email cannot be sent, the employee is not saved.
+            </span>
+          </span>
+        </label>
       )}
       <ErrorMessage error={save.error} />
       <div className="flex flex-wrap justify-end gap-3">

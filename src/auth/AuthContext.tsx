@@ -34,6 +34,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return res.user;
   }, []);
 
+  const refreshUser = useCallback(async () => {
+    setUser(await authApi.me());
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await authApi.logout();
@@ -44,8 +48,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthState>(() => {
     const can = (...perms: Permission[]) => !!user && perms.some((p) => user.permissions.includes(p));
-    return { user, loading, login, logout, can, isHr: can(...HR_PERMISSIONS) };
-  }, [user, loading, login, logout]);
+    return { user, loading, login, logout, refreshUser, can, isHr: can(...HR_PERMISSIONS) };
+  }, [user, loading, login, logout, refreshUser]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
