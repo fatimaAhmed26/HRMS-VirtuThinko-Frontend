@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import * as dashboardApi from '../../api/dashboard';
 import * as documentsApi from '../../api/documents';
 import { AnnouncementCard } from '../../components/AnnouncementCard';
+import { LinkOwnRecord } from '../../components/LinkOwnRecord';
 import { Card } from '../../components/ui/Card';
 import { EmptyState, ErrorMessage } from '../../components/ui/Feedback';
 import { Loading } from '../../components/ui/Spinner';
@@ -57,9 +58,7 @@ export default function EmployeeHome() {
             </div>
           )}
 
-          {!linked && (
-            <Card><EmptyState title="Your account is not linked to an employee record">Ask HR to link it to see your leave, requests and documents.</EmptyState></Card>
-          )}
+          {!linked && <LinkOwnRecord />}
 
           {expiring.length > 0 && (
             <section className="rounded-xl border border-amber-200 bg-amber-50 p-5">

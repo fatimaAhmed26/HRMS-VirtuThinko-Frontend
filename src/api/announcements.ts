@@ -1,6 +1,6 @@
 // /api/announcements - everyone reads their own; HR manages
 import { api, downloadFile } from '../lib/api';
-import type { Announcement, AnnouncementAdmin } from '../types';
+import type { Announcement, AnnouncementAdmin, Entity } from '../types';
 
 export const forMe = () => api.get<Announcement[]>('/announcements/me').then((r) => r.data);
 // Announcement image as a temporary URL for <img> (the file needs the login token, so a plain src won't work)
@@ -16,9 +16,10 @@ export interface AnnouncementInput {
   body: string;
   priority: 'normal' | 'important' | 'urgent';
   pinned: boolean;
-  audience: 'all' | 'departments' | 'employees';
+  audience: 'all' | 'departments' | 'employees' | 'countries';
   departmentIds?: number[];
   employeeIds?: number[];
+  countries?: Entity[];
   publishAt?: string;
   expiresAt?: string | null;
 }

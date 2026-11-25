@@ -490,7 +490,7 @@ export interface Announcement {
   body: string;
   priority: 'normal' | 'important' | 'urgent';
   pinned: boolean;
-  audience: 'all' | 'departments' | 'employees';
+  audience: 'all' | 'departments' | 'employees' | 'countries';
   publishAt: string;
   expiresAt: string | null;
   attachmentName: string | null;
@@ -502,6 +502,7 @@ export interface Announcement {
 export interface AnnouncementAdmin extends Announcement {
   departmentIds: number[];
   employeeIds: number[];
+  countries: Entity[];
   state: 'scheduled' | 'live' | 'expired';
 }
 

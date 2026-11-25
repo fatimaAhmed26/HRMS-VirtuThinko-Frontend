@@ -13,7 +13,7 @@ import { EmptyState, ErrorMessage } from '../../components/ui/Feedback';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Loading } from '../../components/ui/Spinner';
 import { fmtDateTime, humanize } from '../../lib/format';
-import type { AnnouncementAdmin } from '../../types';
+import type { AnnouncementAdmin, Entity } from '../../types';
 
 type Priority = AnnouncementAdmin['priority'];
 type Audience = AnnouncementAdmin['audience'];
@@ -26,15 +26,17 @@ interface FormState {
   audience: Audience;
   departmentIds: number[];
   employeeIds: number[];
+  countries: Entity[];
   publishAt: string; // local date and time from the input; empty = publish now
   expiresAt: string; // empty = no end date
 }
 
 const EMPTY_FORM: FormState = {
-  title: '', body: '', priority: 'normal', pinned: false, audience: 'all', departmentIds: [], employeeIds: [], publishAt: '', expiresAt: '',
+  title: '', body: '', priority: 'normal', pinned: false, audience: 'all', departmentIds: [], employeeIds: [], countries: [], publishAt: '', expiresAt: '',
 };
 
-const AUDIENCE_TEXT: Record<Audience, string> = { all: 'Everyone', departments: 'Chosen departments', employees: 'Chosen people' };
+const AUDIENCE_TEXT: Record<Audience, string> = { all: 'Everyone', departments: 'Chosen departments', employees: 'Chosen people', countries: 'Chosen countries' };
+const COUNTRY_NAME: Record<Entity, string> = { BH: 'Bahrain', SA: 'Saudi Arabia' };
 
 const STATE_STYLE: Record<AnnouncementAdmin['state'], { label: string; cls: string }> = {
   live: { label: 'Live', cls: 'bg-green-50 text-green-700 ring-green-600/20' },
@@ -43,10 +45,11 @@ const STATE_STYLE: Record<AnnouncementAdmin['state'], { label: string; cls: stri
 };
 
 const toLocalInput = (iso: string | null) => (iso ? dayjs(iso).format('YYYY-MM-DDTHH:mm') : '');
-const toggleId = (ids: number[], id: number) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
+const toggleId = <T,>(ids: T[], id: T) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
 
 function audienceText(a: AnnouncementAdmin) {
   if (a.audience === 'all') return 'Everyone';
+  if (a.audience === 'countries') return a.countries.map((c) => COUNTRY_NAME[c]).join(' and ');
   if (a.audience === 'departments') return `${a.departmentIds.length} department(s)`;
   return `${a.employeeIds.length} person(s)`;
 }
@@ -56,6 +59,7 @@ function validate(f: FormState): string | null {
   if (!f.body.trim()) return 'Write the announcement text';
   if (f.audience === 'departments' && f.departmentIds.length === 0) return 'Choose at least one department';
   if (f.audience === 'employees' && f.employeeIds.length === 0) return 'Choose at least one person';
+  if (f.audience === 'countries' && f.countries.length === 0) return 'Choose Bahrain, Saudi Arabia or both';
   if (f.publishAt && f.expiresAt && new Date(f.expiresAt) <= new Date(f.publishAt)) return 'The end date must be after the start date';
   return null;
 }
@@ -70,6 +74,7 @@ function toPayload(f: FormState, editing: boolean): announcementsApi.Announcemen
     audience: f.audience,
     departmentIds: f.audience === 'departments' ? f.departmentIds : undefined,
     employeeIds: f.audience === 'employees' ? f.employeeIds : undefined,
+    countries: f.audience === 'countries' ? f.countries : undefined,
     publishAt: f.publishAt ? new Date(f.publishAt).toISOString() : undefined,
     expiresAt: f.expiresAt ? new Date(f.expiresAt).toISOString() : editing ? null : undefined,
   };
@@ -139,6 +144,7 @@ export default function Announcements() {
       audience: a.audience,
       departmentIds: a.departmentIds,
       employeeIds: a.employeeIds,
+      countries: a.countries,
       publishAt: toLocalInput(a.publishAt),
       expiresAt: toLocalInput(a.expiresAt),
     });
@@ -253,6 +259,16 @@ export default function Announcements() {
                     <label key={e.id} className="flex items-center gap-2 text-sm">
                       <input type="checkbox" checked={form.employeeIds.includes(e.id)} onChange={() => set({ employeeIds: toggleId(form.employeeIds, e.id) })} />
                       {e.firstName} {e.lastName} <span className="text-xs text-slate-400">{e.employeeCode}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+              {form.audience === 'countries' && (
+                <div className="mt-3 flex flex-wrap gap-5 rounded-lg border border-slate-200 p-3 text-sm">
+                  {(Object.keys(COUNTRY_NAME) as Entity[]).map((c) => (
+                    <label key={c} className="flex items-center gap-2">
+                      <input type="checkbox" checked={form.countries.includes(c)} onChange={() => set({ countries: toggleId(form.countries, c) })} />
+                      {COUNTRY_NAME[c]}
                     </label>
                   ))}
                 </div>

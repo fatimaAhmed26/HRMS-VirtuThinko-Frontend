@@ -18,6 +18,17 @@ export const setPassword = (token: string, password: string) =>
 
 export const me = () => api.get<AuthUser & { lastLoginAt: string | null }>('/auth/me').then((r) => r.data);
 
+// The employee record with this account's email, so the account can act as that employee (linkable: active, not an intern, no login yet)
+export interface EmployeeMatch { id: number; employeeCode: string; firstName: string; lastName: string; jobTitle: string | null; linkable: boolean }
+export const employeeMatch = () => api.get<{ linked: boolean; match: EmployeeMatch | null }>('/auth/employee-match').then((r) => r.data);
+
+// Links this account to that employee record. The token is renewed so the link applies at once.
+export const linkOwnEmployee = (employeeId: number) =>
+  api.post<LoginResponse>('/auth/link-employee', { employeeId }).then((r) => {
+    setAccessToken(r.data.accessToken);
+    return r.data;
+  });
+
 // Changing the password signs out other devices; this device gets a new token so it stays signed in
 export const changeOwnPassword = (currentPassword: string, newPassword: string) =>
   api.patch<{ message: string; accessToken: string }>('/users/me/password', { currentPassword, newPassword }).then((r) => {
