@@ -1,5 +1,5 @@
 // The onboarding form for a new joiner, opened from a link HR sent. No sign-in needed.
-// HR adds the entity, department, line manager, work email, bank and salary details afterwards.
+// HR adds the entity, employment details, department, line manager, work email, bank and salary details afterwards.
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
@@ -8,7 +8,6 @@ import { Button } from '../../components/ui/Button';
 import { ErrorMessage } from '../../components/ui/Feedback';
 import { Loading } from '../../components/ui/Spinner';
 import { fmtDate } from '../../lib/format';
-import { EmploymentSection } from '../employees/onboarding/EmploymentSection';
 import { ChecklistSection, DeclarationSection, MedicalSection } from '../employees/onboarding/FinalSections';
 import { ContactSection, EmergencySection, IdSection, PersonalSection } from '../employees/onboarding/PersonalSections';
 import { DependantsSection, PreviousEmploymentSection, QualificationsSection } from '../employees/onboarding/RepeatingSections';
@@ -21,6 +20,8 @@ const HR_FIELDS = new Set([
   'team', 'clientCompanyId', 'employedBy', 'clientSite', 'poNumber', 'deploymentStart', 'deploymentEnd', 'clientSupervisor',
   'departmentId', 'managerId', 'email', 'bankName', 'bankBranch', 'bankAccountHolder', 'bankAccountNumber', 'monthlySalary',
   'verifiedAt', 'hrRemarks',
+  // Employment details: the employee no longer fills these in, HR does on Add employee
+  'jobTitle', 'hireDate', 'employmentType', 'workLocation', 'probationEnd', 'contractEnd', 'siNewScheme',
 ]);
 
 const employeeErrors = (f: OnboardingForm): Errors =>
@@ -109,7 +110,6 @@ export default function EmployeeForm() {
           </p>
         </div>
 
-        <EmploymentSection {...props} departments={[]} managers={[]} employeeMode photo={files.photo ?? null} onPhoto={(file) => onFile('photo', file)} />
         <PersonalSection {...props} />
         <IdSection {...props} />
         <ContactSection {...props} />
