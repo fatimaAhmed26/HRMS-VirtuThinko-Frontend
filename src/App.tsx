@@ -60,6 +60,7 @@ import MyForms from './pages/self/MyForms';
 import MyAnnouncements from './pages/self/MyAnnouncements';
 import SelfService from './pages/self/SelfService';
 import Directory from './pages/self/Directory';
+import VirtuMedia from './pages/self/VirtuMedia';
 
 export default function App() {
   return (
@@ -85,6 +86,7 @@ export default function App() {
           <Route path="my/contract" element={<MyContract />} />
           <Route path="my/forms" element={<MyForms />} />
           <Route path="my/announcements" element={<MyAnnouncements />} />
+          <Route path="my/virtumedia" element={<VirtuMedia />} />
           <Route path="my/directory" element={<Directory />} />
 
           {/* ───── Leave module (shared by both views) ───── */}

@@ -1,5 +1,5 @@
 import {
-  BarChart3, Briefcase, CalendarDays, Contact, FileSignature, FileText, FolderOpen, Grid2x2, Home, LayoutDashboard, Megaphone, Settings, User, Users, Wallet,
+  BarChart3, Briefcase, Camera, CalendarDays, Contact, FileSignature, FileText, FolderOpen, Grid2x2, Home, LayoutDashboard, Megaphone, Settings, User, Users, Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import { P, type Permission } from '../../lib/permissions';
@@ -97,5 +97,6 @@ export const EMPLOYEE_NAV: NavSection[] = [
   },
   { group: 'Company', label: 'Directory', icon: Contact, to: '/my/directory' },
   { label: 'Announcements', icon: Megaphone, to: '/my/announcements' },
+  { label: 'VirtuMedia', icon: Camera, to: '/my/virtumedia' },
   { label: 'My team', icon: Briefcase, to: '/employees', perms: [P.employeeView] }, // managers
 ];
