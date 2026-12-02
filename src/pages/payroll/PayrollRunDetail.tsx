@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import dayjs from 'dayjs';
 import { Check } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import * as payrollApi from '../../api/payroll';
 import type { RunAction, SheetRow } from '../../api/payroll';
 import { useAuth } from '../../auth/useAuth';
@@ -18,6 +18,7 @@ import GosiBanner from '../../components/payroll/GosiBanner';
 import { currencyOf, fmtDateTime, fmtMoney, monthName } from '../../lib/format';
 import { P, type Permission } from '../../lib/permissions';
 import type { Entity, PayrollStatus } from '../../types';
+import { ContractEditDialog } from './RunEmployeeDialogs';
 
 // The five stages shown on the design, each one tied to a server status
 const STAGES: { status: PayrollStatus; label: string; hint: string }[] = [
@@ -194,6 +195,8 @@ export default function PayrollRunDetail() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pendingAction, setPendingAction] = useState<RunAction | null>(null);
   const [adjusting, setAdjusting] = useState<SheetRow | null>(null);
+  const [actionsFor, setActionsFor] = useState<SheetRow | null>(null);
+  const [editingContract, setEditingContract] = useState<SheetRow | null>(null);
   const qc = useQueryClient();
   const run = useQuery({ queryKey: ['payroll', 'run', id], queryFn: () => payrollApi.run(id), enabled: id > 0 });
   const allRuns = useQuery({ queryKey: ['payroll', 'runs'], queryFn: () => payrollApi.runs() });
@@ -237,6 +240,8 @@ export default function PayrollRunDetail() {
   const skipped = (r.warnings ?? []).filter((w) => w.skipped);
   const canAdjust = r.status === 'draft' && can(P.payrollEdit);
   const canEditInvoice = (r.status === 'draft' || r.status === 'under_review') && can(P.payrollEdit);
+  // clicking an employee's name opens the actions for that employee (contract, bonus/deduction, record)
+  const canOpenRow = canAdjust || can(P.contractManage) || can(P.employeeEdit);
 
   // the same month's run in the other entity, for the switcher
   const sameMonth = (allRuns.data ?? []).filter((x) => x.period === r.period);
@@ -414,7 +419,13 @@ export default function PayrollRunDetail() {
                 {sheetData.rows.map((row) => (
                   <tr key={row.payslipId} className="border-t border-slate-100">
                     <td className="px-2 py-2">{row.no}</td>
-                    <td className="px-2 py-2 font-medium text-slate-900">{row.employeeName}</td>
+                    <td className="px-2 py-2 font-medium text-slate-900">
+                      {canOpenRow ? (
+                        <button type="button" className="text-left font-medium text-brand-700 hover:underline" onClick={() => setActionsFor(row)}>
+                          {row.employeeName}
+                        </button>
+                      ) : row.employeeName}
+                    </td>
                     <td className="px-2 py-2 text-right">{row.workingDays}</td>
                     {isBH && <td className="px-2 py-2">{row.client}</td>}
                     <td className="px-2 py-2">{row.jobTitle}</td>
@@ -461,9 +472,10 @@ export default function PayrollRunDetail() {
             </table>
           </div>
         )}
-        {canAdjust && (
+        {canOpenRow && (
           <p className="mt-3 text-xs text-slate-500">
-            Change adds a bonus or deduction for this month. A second person approves it under Changes this month, then press Recalculate.
+            Click an employee's name to edit their contract, add a bonus or deduction, or open their record.
+            {canAdjust && ' A bonus or deduction is approved by a second person under Changes this month, then press Recalculate.'}
           </p>
         )}
       </Card>
@@ -486,6 +498,41 @@ export default function PayrollRunDetail() {
           </ul>
         )}
       </Card>
+
+      {actionsFor && (
+        <Modal title={actionsFor.employeeName} open onClose={() => setActionsFor(null)} size="sm">
+          <div className="space-y-2">
+            {can(P.contractManage) && (
+              <Button variant="secondary" className="w-full justify-start" onClick={() => { setEditingContract(actionsFor); setActionsFor(null); }}>
+                Edit contract
+              </Button>
+            )}
+            {canAdjust && (
+              <Button variant="secondary" className="w-full justify-start" onClick={() => { setAdjusting(actionsFor); setActionsFor(null); }}>
+                Add bonus or deduction
+              </Button>
+            )}
+            {can(P.employeeEdit) && (
+              <Link
+                to={`/employees/${actionsFor.employeeId}/edit`}
+                className="block rounded-lg border border-slate-200 px-4 py-2 text-center text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Open full employee record
+              </Link>
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {editingContract && (
+        <ContractEditDialog
+          key={editingContract.payslipId}
+          employee={{ id: editingContract.employeeId, name: editingContract.employeeName }}
+          runStatus={r.status}
+          currency={cur}
+          onClose={() => setEditingContract(null)}
+        />
+      )}
 
       {adjusting && (
         <AdjustDialog key={adjusting.payslipId} target={adjusting} currency={cur} period={r.period} onClose={() => setAdjusting(null)} />
