@@ -1,20 +1,28 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Pencil, ShieldPlus } from 'lucide-react';
+import { useState } from 'react';
 import * as employeesApi from '../../api/employees';
 import * as usersApi from '../../api/users';
 import { useAuth } from '../../auth/useAuth';
+import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { EmptyState, ErrorMessage } from '../../components/ui/Feedback';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Loading } from '../../components/ui/Spinner';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { fmtDateTime, fullName } from '../../lib/format';
+import { EditAccessModal } from './EditAccessModal';
+import { RoleFormModal } from './RoleFormModal';
 
 // Portal logins. A login linked to an employee record gets the employee view: leave, requests and documents.
 // That includes HR staff, who need their own record to request leave.
 export default function Users() {
   const qc = useQueryClient();
-  const { can } = useAuth();
+  const { can, user: me } = useAuth();
   const canLink = can('user:manage');
+  const canAddRole = can('role:manage');
+  const [addingRole, setAddingRole] = useState(false);
+  const [editing, setEditing] = useState<usersApi.PortalUser | null>(null);
 
   const { data, isLoading, error } = useQuery({ queryKey: ['users', 'list'], queryFn: () => usersApi.list({ pageSize: 100 }) });
   const { data: staffPage } = useQuery({
@@ -34,7 +42,15 @@ export default function Users() {
 
   return (
     <>
-      <PageHeader title="Users" subtitle="Portal logins and the employee record each one belongs to." />
+      <PageHeader
+        title="Users"
+        subtitle="Portal logins, their roles and the employee record each one belongs to."
+        actions={canAddRole && (
+          <Button onClick={() => setAddingRole(true)}>
+            <ShieldPlus className="h-4 w-4" /> Add role
+          </Button>
+        )}
+      />
       {!canLink && <p className="mb-4 text-sm text-slate-500">Only administrators who can manage users can change these links.</p>}
 
       <Card>
@@ -51,7 +67,8 @@ export default function Users() {
                   <th className="py-2 pr-4 font-medium">Roles</th>
                   <th className="py-2 pr-4 font-medium">Status</th>
                   <th className="py-2 pr-4 font-medium">Employee record</th>
-                  <th className="py-2 font-medium">Last sign-in</th>
+                  <th className="py-2 pr-4 font-medium">Last sign-in</th>
+                  {canLink && <th className="py-2 font-medium"><span className="sr-only">Actions</span></th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -84,7 +101,20 @@ export default function Users() {
                           ))}
                         </select>
                       </td>
-                      <td className="whitespace-nowrap py-3 text-slate-600">{u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : 'Never'}</td>
+                      <td className="whitespace-nowrap py-3 pr-4 text-slate-600">{u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : 'Never'}</td>
+                      {canLink && (
+                        <td className="py-3 text-right">
+                          <Button
+                            variant="secondary"
+                            className="px-3 py-1.5"
+                            disabled={u.id === me?.id}
+                            title={u.id === me?.id ? 'You cannot change your own access' : `Edit access for ${u.username}`}
+                            onClick={() => setEditing(u)}
+                          >
+                            <Pencil className="h-3.5 w-3.5" /> Edit
+                          </Button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -93,6 +123,9 @@ export default function Users() {
           </div>
         )}
       </Card>
+
+      {addingRole && <RoleFormModal users={users} onClose={() => setAddingRole(false)} />}
+      {editing && <EditAccessModal user={editing} onClose={() => setEditing(null)} />}
     </>
   );
 }
