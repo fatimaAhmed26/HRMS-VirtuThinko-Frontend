@@ -66,7 +66,7 @@ export function EditAccessModal({ user, onClose }: { user: usersApi.PortalUser; 
   const changed = !sameSet(roleIds, startRoles) || scope !== user.entityScope || status !== user.status;
 
   return (
-    <Modal title={`Edit access · ${who}`} open onClose={onClose} size="xl">
+    <Modal title={`Edit access · ${who}`} open onClose={onClose} size="lg">
       <form onSubmit={submit} className="space-y-5">
         <div>
           <p className="label">Roles</p>

@@ -89,7 +89,7 @@ export function RoleFormModal({ role, users = [], onClose }: Props) {
   }
 
   return (
-    <Modal title={role ? `Edit role · ${role.name}` : 'Add role'} open onClose={onClose} size="xl">
+    <Modal title={role ? `Edit role · ${role.name}` : 'Add role'} open onClose={onClose} size="lg">
       <form onSubmit={submit} className="space-y-5">
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
