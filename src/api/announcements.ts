@@ -36,3 +36,5 @@ export function attach(id: number, file: File) {
   form.append('file', file);
   return api.post<Announcement>(`/announcements/${id}/attachment`, form).then((r) => r.data);
 }
+
+export const detach = (id: number) => api.delete<Announcement>(`/announcements/${id}/attachment`).then((r) => r.data);
