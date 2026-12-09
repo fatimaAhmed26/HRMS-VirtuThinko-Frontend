@@ -2,7 +2,7 @@
 // money (Prisma Decimal) arrives as a string such as "966.667".
 
 export type Entity = 'BH' | 'SA';
-export type Money = string;
+type Money = string;
 
 export interface Paginated<T> {
   items: T[];
@@ -177,7 +177,7 @@ export interface Dependant {
   idNumber: string | null;
 }
 
-export interface Qualification {
+interface Qualification {
   kind: 'education' | 'certification';
   title: string;
   institution: string | null;
@@ -188,7 +188,7 @@ export interface Qualification {
   expiryDate: string | null;
 }
 
-export interface PreviousEmployment {
+interface PreviousEmployment {
   employerName: string;
   jobTitle: string | null;
   fromDate: string | null;
@@ -201,7 +201,7 @@ export interface PreviousEmployment {
 }
 
 // ───── leave ─────
-export interface PayTier {
+interface PayTier {
   days: number;
   payPercent: number;
 }
@@ -304,7 +304,7 @@ export interface SalaryItem {
   paid: 'monthly' | 'yearly';
 }
 
-export interface ContractTerms {
+interface ContractTerms {
   employingEntity: string;
   probationMonths: number;
   noticeDays: number;
@@ -386,7 +386,7 @@ interface PayLine {
   note?: string;
 }
 
-export interface Payslip {
+interface Payslip {
   id: number;
   runId: number;
   employeeId: number;
@@ -477,7 +477,7 @@ export interface EmployeeRequest {
 }
 
 // One step of a request, from the audit log (oldest first)
-export interface RequestHistoryItem {
+interface RequestHistoryItem {
   action: string; // create, in_progress, generated, approved, completed, rejected, cancelled
   at: string;
   comment: string | null;
@@ -553,7 +553,7 @@ export interface EmployeeHome {
   announcements: Announcement[];
 }
 
-export type InternPhase = 'starting' | 'active' | 'completed' | 'unscheduled';
+type InternPhase ='starting' | 'active' | 'completed' | 'unscheduled';
 export interface InternListItem {
   id: number;
   employeeCode: string;
@@ -574,6 +574,4 @@ export interface InternListItem {
   phase: InternPhase;
 }
 
-export interface PayTotal { currency: string; employees: number; gross: string | null; deductions: string | null; net: string | null }
-export interface InternStipendRow { employeeId: number; employeeCode: string; name: string; university: string | null; monthlyStipend: string; paidDays: number; amount: string }
-export interface InternStipends { period: string; entity: Entity; currency: string; rows: InternStipendRow[]; total: string }
+interface PayTotal { currency: string; employees: number; gross: string | null; deductions: string | null; net: string | null }

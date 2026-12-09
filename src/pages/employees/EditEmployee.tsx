@@ -42,7 +42,7 @@ function EditForm({ emp }: { emp: Employee }) {
   const managers = useQuery({ queryKey: ['employees', 'managers'], queryFn: () => employeesApi.list({ status: 'active', pageSize: 100 }) });
 
   const set = <K extends keyof OnboardingForm>(key: K, value: OnboardingForm[K]) => setForm((prev) => ({ ...prev, [key]: value }));
-  const errors = submitted ? validate(f, { needSalary: false }) : {};
+  const errors = submitted ? validate(f, { needSalary: false, needBank: false }) : {};
   const badSections = new Set(Object.keys(errors).map((k) => SECTION_OF[k]));
   const props = { f, set, errors };
   const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -90,7 +90,7 @@ function EditForm({ emp }: { emp: Employee }) {
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     setSubmitted(true);
-    const found = validate(f, { needSalary: false });
+    const found = validate(f, { needSalary: false, needBank: false });
     const first = CHIPS.find(([id]) => Object.keys(found).some((k) => SECTION_OF[k] === id));
     if (first) return scrollTo(first[0]);
     save.mutate();

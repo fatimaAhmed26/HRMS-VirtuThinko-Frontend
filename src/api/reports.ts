@@ -8,7 +8,7 @@ export interface ReportSummary {
   canExport: boolean;
 }
 
-export interface ReportColumn {
+interface ReportColumn {
   key: string;
   label: string;
   width?: number;

@@ -1,7 +1,7 @@
 // /api/signatures - documents HR sends to be signed, and the public page the signer uses
 import { api } from '../lib/api';
 
-export type SignatureKind = 'acceptance-letter' | 'proposal-form' | 'contract';
+type SignatureKind ='acceptance-letter' | 'proposal-form' | 'contract';
 
 export interface SignatureRequest {
   id: number;
@@ -25,8 +25,6 @@ export interface PublicSignature {
 }
 
 export const list = (employeeId: number) => api.get<SignatureRequest[]>('/signatures', { params: { employeeId } }).then((r) => r.data);
-export const cancel = (id: number) => api.post(`/signatures/${id}/cancel`);
-
 export const publicInfo = (token: string) => api.get<PublicSignature>(`/public/signatures/${token}`).then((r) => r.data);
 export const publicDocument = (token: string) => api.get<Blob>(`/public/signatures/${token}/document`, { responseType: 'blob' }).then((r) => r.data);
 export const publicSign = (token: string, body: { signerName: string; signatureImage: string; consent: boolean }) =>

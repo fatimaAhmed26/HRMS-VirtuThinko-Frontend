@@ -133,7 +133,7 @@ export default function ImportForm() {
   // ── screen 17: review ──
   const form = result.form;
   const set = <K extends keyof OnboardingForm>(key: K, value: OnboardingForm[K]) => setResult({ ...result, form: { ...form, [key]: value } });
-  const errors = validate(form, { needSalary: false });
+  const errors = validate(form, { needSalary: false, needBank: false });
   const statusOf = (key: string): Status => {
     const v = form[key as keyof OnboardingForm];
     const err = errors[key];

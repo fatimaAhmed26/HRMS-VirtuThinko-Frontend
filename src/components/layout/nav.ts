@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import { P, type Permission } from '../../lib/permissions';
 
-export interface NavLink {
+interface NavLink {
   label: string;
   to: string;
   perms?: Permission[]; // shown if the user has ANY of these; no perms = everyone
