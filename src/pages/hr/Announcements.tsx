@@ -87,6 +87,7 @@ export default function Announcements() {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<AnnouncementAdmin | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [newFile, setNewFile] = useState<File | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [attachTo, setAttachTo] = useState<number | null>(null);
   const [toDelete, setToDelete] = useState<AnnouncementAdmin | null>(null);
@@ -107,11 +108,25 @@ export default function Announcements() {
   const refresh = () => qc.invalidateQueries({ queryKey: ['announcements'] });
 
   const save = useMutation({
-    mutationFn: (payload: announcementsApi.AnnouncementInput) =>
-      editing ? announcementsApi.update(editing.id, payload) : announcementsApi.create(payload),
-    onSuccess: () => {
-      closeForm();
+    mutationFn: async (payload: announcementsApi.AnnouncementInput) => {
+      if (editing) {
+        await announcementsApi.update(editing.id, payload);
+        return { created: null, attached: true };
+      }
+      const created = await announcementsApi.create(payload);
+      const attached = !newFile || (await announcementsApi.attach(created.id, newFile).then(() => true, () => false));
+      return { created, attached };
+    },
+    onSuccess: ({ created, attached }) => {
       refresh();
+      if (created && !attached) {
+        // The announcement is saved, so stay on the form in edit mode. Saving again would create a duplicate.
+        setEditing(created);
+        setNewFile(null);
+        setFormError('The announcement was saved, but the file could not be attached. Use Replace file in the list.');
+        return;
+      }
+      closeForm();
     },
   });
   const remove = useMutation({
@@ -120,6 +135,10 @@ export default function Announcements() {
   });
   const attach = useMutation({
     mutationFn: ({ id, file }: { id: number; file: File }) => announcementsApi.attach(id, file),
+    onSuccess: refresh,
+  });
+  const detach = useMutation({
+    mutationFn: (id: number) => announcementsApi.detach(id),
     onSuccess: refresh,
   });
 
@@ -156,6 +175,7 @@ export default function Announcements() {
     setShowForm(false);
     setEditing(null);
     setForm(EMPTY_FORM);
+    setNewFile(null);
     setFormError(null);
     save.reset();
   }
@@ -283,7 +303,20 @@ export default function Announcements() {
             <ErrorMessage error={formError ?? save.error} />
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-xs text-slate-500">A banner image or PDF can be attached from the list once the announcement is saved.</p>
+              {editing ? (
+                <p className="text-xs text-slate-500">To change the banner or PDF, use Replace file in the list.</p>
+              ) : (
+                <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-brand-600 hover:underline">
+                  <Paperclip className="h-4 w-4" />
+                  {newFile ? newFile.name : 'Attach a banner image or PDF (optional)'}
+                  <input
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png"
+                    className="hidden"
+                    onChange={(e) => setNewFile(e.target.files?.[0] ?? null)}
+                  />
+                </label>
+              )}
               <div className="flex gap-2">
                 <Button type="button" variant="ghost" onClick={closeForm}>Cancel</Button>
                 <Button type="submit" loading={save.isPending}>{editing ? 'Save changes' : 'Save announcement'}</Button>
@@ -334,6 +367,11 @@ export default function Announcements() {
                 <Button variant="ghost" className="px-3 py-1" loading={attach.isPending && attachTo === a.id} onClick={() => pickAttachment(a.id)}>
                   <Paperclip className="h-4 w-4" /> {a.hasAttachment ? 'Replace file' : 'Attach file'}
                 </Button>
+                {a.hasAttachment && (
+                  <Button variant="ghost" className="px-3 py-1 text-red-600 hover:bg-red-50" loading={detach.isPending && detach.variables === a.id} onClick={() => detach.mutate(a.id)}>
+                    <Trash2 className="h-4 w-4" /> Remove file
+                  </Button>
+                )}
                 <Button variant="ghost" className="px-3 py-1 text-red-600 hover:bg-red-50" onClick={() => onDelete(a)}>
                   <Trash2 className="h-4 w-4" /> Delete
                 </Button>
