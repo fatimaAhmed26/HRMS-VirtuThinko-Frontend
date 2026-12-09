@@ -68,7 +68,7 @@ export default function AddEmployee() {
 
   const set = <K extends keyof OnboardingForm>(key: K, value: OnboardingForm[K]) => setForm((prev) => ({ ...prev, [key]: value }));
   // errors appear after the first "Add employee" click and update as fields are fixed
-  const errors = submitted ? validate(f, { needSalary: canContract }) : {};
+  const errors = submitted ? validate(f, { needSalary: canContract, needBank: false }) : {};
   const badSections = new Set(Object.keys(errors).map((k) => SECTION_OF[k]));
   const props = { f, set, errors };
 
@@ -139,7 +139,7 @@ export default function AddEmployee() {
     e.preventDefault();
     setSubmitted(true);
     setNotice(null);
-    const found = validate(f, { needSalary: canContract });
+    const found = validate(f, { needSalary: canContract, needBank: false });
     const first = CHIPS.find(([id]) => Object.keys(found).some((k) => SECTION_OF[k] === id));
     if (first) return scrollTo(first[0]);
     save.mutate();

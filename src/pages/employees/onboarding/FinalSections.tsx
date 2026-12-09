@@ -1,6 +1,7 @@
 // Sections 9-12 and the HR-only block
 import clsx from 'clsx';
 import { CheckCircle2, X } from 'lucide-react';
+import { SignaturePad } from '../../../components/ui/SignaturePad';
 import { Field, Radios, Section, TextInput } from './fields';
 import { BLOOD_GROUPS, CHECKLIST, binder, countryOf, currencyOf, type ChecklistKey, type SectionProps, type YesNo, YES_NO, grid4 } from './formState';
 
@@ -35,23 +36,45 @@ export function MedicalSection(props: SectionProps) {
   );
 }
 
-export function SalarySection(props: SectionProps & { showSalary: boolean }) {
-  const { errors, showSalary } = props;
+// Read-only box for what the employee entered: HR sees the bank details but does not change them
+function Entered({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="block">
+      <span className="label">{label}</span>
+      <div className="input bg-slate-50 text-slate-700">{value || <span className="text-slate-400">Not filled in by the employee yet</span>}</div>
+    </div>
+  );
+}
+
+// The employee types the bank details on the form; HR only adds the monthly salary
+export function SalarySection(props: SectionProps & { showSalary: boolean; employeeMode?: boolean }) {
+  const { f, errors, showSalary, employeeMode = false } = props;
   const bind = binder(props);
-  const saudi = countryOf(props.f) === 'SA';
+  const saudi = countryOf(f) === 'SA';
   return (
     <Section id="salary" number={10} title="Salary payment details">
       <div className={grid4}>
-        <Field label="Bank name" required error={errors.bankName}><TextInput {...bind('bankName')} maxLength={100} /></Field>
-        <Field label="Branch / country" required error={errors.bankBranch}><TextInput {...bind('bankBranch')} maxLength={100} /></Field>
-        <Field label="Account holder name" required hint="Must be the employee's own name" error={errors.bankAccountHolder}>
-          <TextInput {...bind('bankAccountHolder')} maxLength={150} />
-        </Field>
-        <Field label="IBAN" required hint="Required for the wage protection system" error={errors.bankAccountNumber}>
-          <TextInput {...bind('bankAccountNumber')} maxLength={42} autoComplete="off" placeholder={saudi ? 'SA00 0000 0000 0000 0000 0000' : 'BH00 XXXX 0000 0000 0000 00'} />
-        </Field>
+        {employeeMode ? (
+          <>
+            <Field label="Bank name" required error={errors.bankName}><TextInput {...bind('bankName')} maxLength={100} /></Field>
+            <Field label="Branch / country" required error={errors.bankBranch}><TextInput {...bind('bankBranch')} maxLength={100} /></Field>
+            <Field label="Account holder name" required hint="Must be your own name" error={errors.bankAccountHolder}>
+              <TextInput {...bind('bankAccountHolder')} maxLength={150} />
+            </Field>
+            <Field label="IBAN" required hint="Required for the wage protection system" error={errors.bankAccountNumber}>
+              <TextInput {...bind('bankAccountNumber')} maxLength={42} autoComplete="off" placeholder={saudi ? 'SA00 0000 0000 0000 0000 0000' : 'BH00 XXXX 0000 0000 0000 00'} />
+            </Field>
+          </>
+        ) : (
+          <>
+            <Entered label="Bank name" value={f.bankName} />
+            <Entered label="Branch / country" value={f.bankBranch} />
+            <Entered label="Account holder name" value={f.bankAccountHolder} />
+            <Entered label="IBAN" value={f.bankAccountNumber} />
+          </>
+        )}
         {showSalary && (
-          <Field label={`Monthly salary (${currencyOf(props.f)})`} required hint="Saved as the first contract (basic salary)" error={errors.monthlySalary}>
+          <Field label={`Monthly salary (${currencyOf(f)})`} required hint="Saved as the first contract (basic salary)" error={errors.monthlySalary}>
             <TextInput {...bind('monthlySalary')} inputMode="decimal" placeholder="0.000" />
           </Field>
         )}
@@ -117,8 +140,9 @@ export function ChecklistSection({ f, set, files, onFile, employeeMode = false }
   );
 }
 
-export function DeclarationSection(props: SectionProps) {
-  const { f, set } = props;
+// The employee form (opened from HR's link) draws the signature here; on Add employee HR only sees what was signed
+export function DeclarationSection(props: SectionProps & { employeeMode?: boolean }) {
+  const { f, set, errors, employeeMode = false } = props;
   const bind = binder(props);
   const entity = countryOf(f) === 'SA' ? 'VirtuThinko Company' : 'VirtuThinko W.L.L.';
   const law = countryOf(f) === 'SA'
@@ -137,13 +161,28 @@ export function DeclarationSection(props: SectionProps) {
         <input type="checkbox" className="accent-brand-600" checked={f.declarationAccepted} onChange={(e) => set('declarationAccepted', e.target.checked)} />
         The employee has read and accepts the declaration and consent
       </label>
+      {errors.declarationAccepted && <p className="mt-1 text-xs text-red-600">{errors.declarationAccepted}</p>}
       <div className={clsx(grid4, 'mt-4')}>
-        <Field label="Employee name"><TextInput {...bind('declarationName')} maxLength={150} /></Field>
+        <Field label="Employee name" required={employeeMode} error={errors.declarationName}><TextInput {...bind('declarationName')} maxLength={150} /></Field>
         <Field label="Date"><TextInput type="date" {...bind('declarationDate')} /></Field>
         <Field label="Place"><TextInput {...bind('declarationPlace')} maxLength={100} /></Field>
-        <Field label="Employee signature">
-          <div className="rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-500">Signed on the printed form, or electronically once the employee form link is available</div>
-        </Field>
+      </div>
+      {/* not a <Field>: Field is a <label>, and a click on the box would be passed on to the Clear button inside it */}
+      <div className="mt-4">
+        <span className="label">Employee signature{employeeMode && <span className="text-brand-600"> *</span>}</span>
+        {employeeMode ? (
+          <SignaturePad value={f.declarationSignature} onChange={(v) => set('declarationSignature', v)} />
+        ) : f.declarationSignature ? (
+          <div className="rounded-lg border border-slate-200 bg-white p-2">
+            <img src={f.declarationSignature} alt="Employee signature" className="h-20 max-w-full object-contain" />
+            <p className="mt-1 text-xs text-slate-500">
+              Signed by {f.declarationName || 'the employee'}{f.declarationSignedAt ? ` on ${f.declarationSignedAt.slice(0, 10)}` : ''}
+            </p>
+          </div>
+        ) : (
+          <div className="rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-500">Not signed yet</div>
+        )}
+        {errors.declarationSignature && <span className="mt-1 block text-xs text-red-600">{errors.declarationSignature}</span>}
       </div>
     </Section>
   );

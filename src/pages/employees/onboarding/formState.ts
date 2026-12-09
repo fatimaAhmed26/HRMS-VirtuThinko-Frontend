@@ -80,6 +80,8 @@ export const initialForm = () => ({
   checklist: {} as Partial<Record<ChecklistKey, ChecklistRow>>,
   // 12 declaration
   declarationAccepted: false, declarationName: '', declarationDate: '', declarationPlace: '',
+  declarationSignature: '', // PNG data URL drawn by the employee on the form
+  declarationSignedAt: '', // set by the server when the employee submits
   // HR only
   verifiedAt: '', hrRemarks: '',
 });
@@ -106,7 +108,8 @@ export const SECTION_OF: Record<string, string> = {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const after = (a: string, b: string) => !a || !b || a > b; // YYYY-MM-DD compares as text
 
-export function validate(f: OnboardingForm, opts: { needSalary: boolean }): Errors {
+// needBank: the employee's own form, where the bank details are typed. HR's form only shows them.
+export function validate(f: OnboardingForm, opts: { needSalary: boolean; needBank: boolean }): Errors {
   const e: Errors = {};
   const need = (key: keyof OnboardingForm, label: string) => {
     const v = f[key];
@@ -158,10 +161,12 @@ export function validate(f: OnboardingForm, opts: { needSalary: boolean }): Erro
 
   if (f.hasMedicalCondition === 'yes') need('medicalDetails', 'Details');
 
-  need('bankName', 'Bank name'); need('bankBranch', 'Branch / country'); need('bankAccountHolder', 'Account holder');
-  need('bankAccountNumber', 'IBAN');
-  const iban = f.bankAccountNumber.replace(/\s/g, '').toUpperCase();
-  if (iban && !/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(iban)) e.bankAccountNumber = 'Not a valid IBAN';
+  if (opts.needBank) {
+    need('bankName', 'Bank name'); need('bankBranch', 'Branch / country'); need('bankAccountHolder', 'Account holder');
+    need('bankAccountNumber', 'IBAN');
+    const iban = f.bankAccountNumber.replace(/\s/g, '').toUpperCase();
+    if (iban && !/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(iban)) e.bankAccountNumber = 'Not a valid IBAN';
+  }
   if (opts.needSalary) {
     need('monthlySalary', 'Monthly salary');
     const salary = Number(f.monthlySalary);

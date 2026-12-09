@@ -1,5 +1,5 @@
 // The onboarding form for a new joiner, opened from a link HR sent. No sign-in needed.
-// HR adds the entity, employment details, department, line manager, work email, bank and salary details afterwards.
+// The employee types the bank details; HR adds the entity, employment details, department, line manager, work email and salary afterwards.
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
@@ -8,7 +8,7 @@ import { Button } from '../../components/ui/Button';
 import { ErrorMessage } from '../../components/ui/Feedback';
 import { Loading } from '../../components/ui/Spinner';
 import { fmtDate } from '../../lib/format';
-import { ChecklistSection, DeclarationSection, MedicalSection } from '../employees/onboarding/FinalSections';
+import { ChecklistSection, DeclarationSection, MedicalSection, SalarySection } from '../employees/onboarding/FinalSections';
 import { ContactSection, EmergencySection, IdSection, PersonalSection } from '../employees/onboarding/PersonalSections';
 import { DependantsSection, PreviousEmploymentSection, QualificationsSection } from '../employees/onboarding/RepeatingSections';
 import { SECTION_OF, initialForm, validate, type ChecklistKey, type Errors, type OnboardingForm } from '../employees/onboarding/formState';
@@ -18,14 +18,20 @@ const MAX_FILE = 5 * 1024 * 1024;
 // Filled in by HR, so this form neither asks for them nor sends them
 const HR_FIELDS = new Set([
   'team', 'clientCompanyId', 'employedBy', 'clientSite', 'poNumber', 'deploymentStart', 'deploymentEnd', 'clientSupervisor',
-  'departmentId', 'managerId', 'email', 'bankName', 'bankBranch', 'bankAccountHolder', 'bankAccountNumber', 'monthlySalary',
+  'departmentId', 'managerId', 'email', 'monthlySalary',
   'verifiedAt', 'hrRemarks',
   // Employment details: the employee no longer fills these in, HR does on Add employee
   'jobTitle', 'hireDate', 'employmentType', 'workLocation', 'probationEnd', 'contractEnd', 'siNewScheme',
 ]);
 
-const employeeErrors = (f: OnboardingForm): Errors =>
-  Object.fromEntries(Object.entries(validate(f, { needSalary: false })).filter(([k]) => !HR_FIELDS.has(k)));
+// The employee signs the declaration on this form: the tick, the typed name and the drawn signature are all required
+const employeeErrors = (f: OnboardingForm): Errors => {
+  const e: Errors = Object.fromEntries(Object.entries(validate(f, { needSalary: false, needBank: true })).filter(([k]) => !HR_FIELDS.has(k)));
+  if (!f.declarationAccepted) e.declarationAccepted = 'Tick to accept the declaration';
+  if (f.declarationName.trim().length < 2) e.declarationName = 'Type your full name';
+  if (!f.declarationSignature) e.declarationSignature = 'Draw your signature in the box';
+  return e;
+};
 
 const answersOf = (f: OnboardingForm) => Object.fromEntries(Object.entries(f).filter(([k]) => !HR_FIELDS.has(k)));
 
@@ -79,7 +85,7 @@ export default function EmployeeForm() {
     setSubmitted(true);
     const found = employeeErrors(f);
     if (Object.keys(found).length > 0) {
-      const first = Object.keys(found).map((k) => SECTION_OF[k]).find(Boolean);
+      const first = Object.keys(found).map((k) => SECTION_OF[k] ?? (k.startsWith('declaration') ? 'declaration' : undefined)).find(Boolean);
       document.getElementById(first ?? 'top')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
@@ -118,8 +124,9 @@ export default function EmployeeForm() {
         <QualificationsSection {...props} />
         <PreviousEmploymentSection {...props} />
         <MedicalSection {...props} />
+        <SalarySection {...props} showSalary={false} employeeMode />
         <ChecklistSection {...props} files={files} onFile={onFile} employeeMode />
-        <DeclarationSection {...props} />
+        <DeclarationSection {...props} employeeMode />
 
         <ErrorMessage error={fileError} />
         {submitted && errorCount > 0 && (
